@@ -1,0 +1,26 @@
+<resources>
+    <string name="app_name">Bíblia Original</string>
+    <string name="nav_home">Início</string>
+    <string name="nav_books">Livros</string>
+    <string name="nav_search">Busca</string>
+    <string name="nav_bookmarks">Salvos</string>
+    <string name="testament_old">Antigo Testamento</string>
+    <string name="testament_new">Novo Testamento</string>
+    <string name="testament_old_short">AT</string>
+    <string name="testament_new_short">NT</string>
+    <string name="label_hebrew_translit">Hebraico Transliterado</string>
+    <string name="label_greek_translit">Grego Transliterado</string>
+    <string name="label_portuguese_br">Português (Brasil)</string>
+    <string name="mode_interlinear">Interlinear</string>
+    <string name="mode_parallel">Paralelo</string>
+    <string name="mode_translit_pt">Translit. + PT</string>
+    <string name="nav_ai_study">Estudo IA</string>
+    <string name="ai_study_title">Estudo com IA</string>
+    <string name="ai_study_subtitle">Exegese no Hebraico e Grego, contexto histórico-cultural e busca temática</string>
+    <string name="ai_study_input_placeholder">Pergunte sobre um versículo, palavra ou tema…</string>
+    <string name="ai_study_send">Enviar pergunta</string>
+    <string name="ai_study_clear">Nova conversa</string>
+    <string name="ai_study_retry">Tentar novamente</string>
+    <string name="ai_verse_analysis_action">Analisar versículo com IA</string>
+    <string name="ai_verse_analysis_title">Análise com IA</string>
+</resources>
