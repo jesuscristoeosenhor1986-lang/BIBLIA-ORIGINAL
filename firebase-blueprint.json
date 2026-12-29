@@ -1,0 +1,65 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile with role-based access status managed by administrators.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID matching the document ID." },
+        "email": { "type": "string", "format": "email", "description": "Verified Google account email." },
+        "displayName": { "type": "string", "description": "User full name shown in profile and admin panel." },
+        "photoUrl": { "type": "string", "description": "Optional profile picture URL (https)." },
+        "churchOrGroup": { "type": "string", "description": "Optional church, seminary, or study group." },
+        "accessNote": { "type": "string", "description": "Optional reason for requesting access." },
+        "role": { "type": "string", "enum": ["user", "admin"], "description": "Authorization role." },
+        "status": { "type": "string", "enum": ["pending", "active", "blocked"], "description": "Access approval state." },
+        "adminNote": { "type": "string", "description": "Optional internal note written by an administrator." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Creation timestamp." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last modification timestamp." },
+        "lastLoginAt": { "type": "string", "format": "date-time", "description": "Last sign-in timestamp." }
+      },
+      "required": ["userId", "email", "displayName", "role", "status", "createdAt", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Authoritative server-verified admin privilege registry used by security rules.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Admin Firebase Auth UID." },
+        "email": { "type": "string", "format": "email", "description": "Admin email address." },
+        "grantedBy": { "type": "string", "description": "UID of the admin who granted access." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Grant timestamp." }
+      },
+      "required": ["userId", "email", "grantedBy", "createdAt"]
+    },
+    "AppAccessConfig": {
+      "title": "AppAccessConfig",
+      "description": "Global access control policy controlled exclusively by administrators.",
+      "type": "object",
+      "properties": {
+        "requireApproval": { "type": "boolean", "description": "Whether new users start as pending until approved." },
+        "welcomeMessage": { "type": "string", "description": "Optional custom message shown to pending users." },
+        "updatedBy": { "type": "string", "description": "UID of the admin who last updated the policy." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Last update timestamp." }
+      },
+      "required": ["requireApproval", "updatedBy", "updatedAt"]
+    }
+  },
+  "auth": {
+    "providers": ["google.com"]
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user account records. Owner or admin can get; only admin can list. Role/status controlled strictly by admin."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Privilege registry for active administrators. Managed strictly by existing administrators or the verified bootstrap admin."
+    },
+    "/app_config/{configId}": {
+      "schema": { "$ref": "#/entities/AppAccessConfig" },
+      "description": "Global access settings document (doc id: access). Signed-in users can get; only admins can write."
+    }
+  }
+}

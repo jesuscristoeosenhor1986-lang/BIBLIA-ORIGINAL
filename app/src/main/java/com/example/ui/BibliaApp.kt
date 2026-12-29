@@ -58,18 +58,29 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.key
+import com.example.data.model.AuthGateState
 import com.example.data.model.BibleCatalog
 import com.example.data.model.Passage
 import com.example.data.model.Testament
+import com.example.data.model.UserProfile
 import com.example.ui.components.BooksMenuDrawerSheet
+import com.example.ui.screens.AdminUsersScreen
 import com.example.ui.screens.AiStudyScreen
 import com.example.ui.screens.AlphabetGuideScreen
+import com.example.ui.screens.AuthCheckingScreen
+import com.example.ui.screens.AuthErrorScreen
+import com.example.ui.screens.AuthScreen
+import com.example.ui.screens.BlockedAccountScreen
 import com.example.ui.screens.BookmarksScreen
 import com.example.ui.screens.BooksScreen
+import com.example.ui.screens.CompleteRegistrationScreen
 import com.example.ui.screens.CulturalContextScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.MasoreticHubScreen
 import com.example.ui.screens.MasoreticSymbolGuideScreen
+import com.example.ui.screens.PendingApprovalScreen
 import com.example.ui.screens.ReaderScreen
 import com.example.ui.screens.ReaderSettingsSheet
 import com.example.ui.screens.SearchScreen
@@ -90,6 +101,7 @@ private object Routes {
     const val MASORETIC_SYMBOLS = "masoretic_symbols?symbolId={symbolId}"
     const val TRANSLATIONS_HUB = "translations_hub"
     const val THEMATIC_CONCORDANCE = "thematic_concordance"
+    const val ADMIN_USERS = "admin_users"
 
     fun reader(passageId: String, verseId: String? = null): String =
         if (verseId != null) {
@@ -122,6 +134,105 @@ private val topDestinations = listOf(
 
 @Composable
 fun BibliaApp(vm: BibliaViewModel = viewModel()) {
+    val context = LocalContext.current
+    val authVm: AuthViewModel = viewModel(factory = AuthViewModel.factory(context))
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val gateState by authVm.gateState.collectAsStateWithLifecycle()
+    val authTab by authVm.authTab.collectAsStateWithLifecycle()
+    val authBusy by authVm.isBusy.collectAsStateWithLifecycle()
+    val authError by authVm.authError.collectAsStateWithLifecycle()
+    val regName by authVm.regName.collectAsStateWithLifecycle()
+    val regChurch by authVm.regChurch.collectAsStateWithLifecycle()
+    val regNote by authVm.regNote.collectAsStateWithLifecycle()
+    val adminState by authVm.adminState.collectAsStateWithLifecycle()
+
+    LaunchedEffect(Unit) {
+        authVm.attemptAutoSignIn(context)
+    }
+
+    BibliaOriginalTheme(themeMode = settings.themeMode) {
+        when (val state = gateState) {
+            is AuthGateState.Checking -> AuthCheckingScreen()
+            is AuthGateState.SignedOut -> AuthScreen(
+                selectedTab = authTab,
+                regName = regName,
+                regChurch = regChurch,
+                regNote = regNote,
+                isBusy = authBusy,
+                errorMessage = authError,
+                onSelectTab = authVm::selectAuthTab,
+                onRegNameChange = authVm::updateRegName,
+                onRegChurchChange = authVm::updateRegChurch,
+                onRegNoteChange = authVm::updateRegNote,
+                onGoogleSignIn = { fromSignup -> authVm.signInWithGoogle(context, fromSignup) }
+            )
+            is AuthGateState.NeedsRegistration -> CompleteRegistrationScreen(
+                email = state.email,
+                regName = regName,
+                regChurch = regChurch,
+                regNote = regNote,
+                isBusy = authBusy,
+                errorMessage = authError,
+                onRegNameChange = authVm::updateRegName,
+                onRegChurchChange = authVm::updateRegChurch,
+                onRegNoteChange = authVm::updateRegNote,
+                onSubmit = authVm::completeRegistration,
+                onSignOut = authVm::signOut
+            )
+            is AuthGateState.PendingApproval -> PendingApprovalScreen(
+                profile = state.profile,
+                welcomeMessage = state.welcomeMessage,
+                isBusy = authBusy,
+                errorMessage = authError,
+                onRefresh = authVm::refreshAccessStatus,
+                onSignOut = authVm::signOut
+            )
+            is AuthGateState.Blocked -> BlockedAccountScreen(
+                profile = state.profile,
+                onSignOut = authVm::signOut
+            )
+            is AuthGateState.Error -> AuthErrorScreen(
+                message = state.message,
+                onRetry = authVm::refreshAccessStatus,
+                onSignOut = authVm::signOut
+            )
+            is AuthGateState.Approved -> {
+                key(state.profile.userId) {
+                    BibliaAuthenticatedApp(
+                        vm = vm,
+                        currentUserProfile = state.profile,
+                        adminState = adminState,
+                        onAdminSearchChange = authVm::updateAdminSearchQuery,
+                        onAdminSelectFilter = authVm::selectAdminFilter,
+                        onToggleRequireApproval = authVm::setRequireApproval,
+                        onSetUserStatus = authVm::setUserStatus,
+                        onToggleAdminRole = authVm::toggleUserAdminRole,
+                        onSaveAdminNote = authVm::saveAdminNote,
+                        onDeleteUser = authVm::deleteUser,
+                        onClearAdminFeedback = authVm::clearAdminFeedback,
+                        onSignOut = authVm::signOut
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun BibliaAuthenticatedApp(
+    vm: BibliaViewModel = viewModel(),
+    currentUserProfile: UserProfile? = null,
+    adminState: AdminPanelUiState = AdminPanelUiState(),
+    onAdminSearchChange: (String) -> Unit = {},
+    onAdminSelectFilter: (com.example.data.model.AdminUserFilter) -> Unit = {},
+    onToggleRequireApproval: (Boolean) -> Unit = {},
+    onSetUserStatus: (UserProfile, String) -> Unit = { _, _ -> },
+    onToggleAdminRole: (UserProfile) -> Unit = {},
+    onSaveAdminNote: (UserProfile, String) -> Unit = { _, _ -> },
+    onDeleteUser: (UserProfile) -> Unit = {},
+    onClearAdminFeedback: () -> Unit = {},
+    onSignOut: () -> Unit = {}
+) {
     val settings by vm.settings.collectAsStateWithLifecycle()
     val markers by vm.markersByVerseId.collectAsStateWithLifecycle()
     val libraryFilter by vm.selectedLibraryFilter.collectAsStateWithLifecycle()
@@ -362,7 +473,15 @@ fun BibliaApp(vm: BibliaViewModel = viewModel()) {
                                         navController.navigate(Routes.THEMATIC_CONCORDANCE)
                                     },
                                     onOpenThemeSettings = { showHomeSettings = true },
-                                    onOpenBooksMenu = openBooksMenu
+                                    onOpenBooksMenu = openBooksMenu,
+                                    currentUserProfile = currentUserProfile,
+                                    pendingUsersCount = adminState.pendingCount,
+                                    onOpenAdminPanel = {
+                                        if (currentUserProfile?.hasAdminPrivilege == true) {
+                                            navController.navigate(Routes.ADMIN_USERS)
+                                        }
+                                    },
+                                    onSignOut = onSignOut
                                 )
                             }
 
@@ -712,6 +831,28 @@ fun BibliaApp(vm: BibliaViewModel = viewModel()) {
                                     },
                                     onBack = { navController.popBackStack() }
                                 )
+                            }
+
+                            composable(Routes.ADMIN_USERS) {
+                                if (currentUserProfile?.hasAdminPrivilege == true) {
+                                    AdminUsersScreen(
+                                        currentUserId = currentUserProfile.userId,
+                                        state = adminState,
+                                        onSearchChange = onAdminSearchChange,
+                                        onSelectFilter = onAdminSelectFilter,
+                                        onToggleRequireApproval = onToggleRequireApproval,
+                                        onSetUserStatus = onSetUserStatus,
+                                        onToggleAdminRole = onToggleAdminRole,
+                                        onSaveAdminNote = onSaveAdminNote,
+                                        onDeleteUser = onDeleteUser,
+                                        onClearFeedback = onClearAdminFeedback,
+                                        onBack = { navController.popBackStack() }
+                                    )
+                                } else {
+                                    LaunchedEffect(Unit) {
+                                        navController.popBackStack()
+                                    }
+                                }
                             }
 
                             composable(

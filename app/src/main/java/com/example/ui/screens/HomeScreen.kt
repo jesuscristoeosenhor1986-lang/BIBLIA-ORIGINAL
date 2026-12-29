@@ -22,21 +22,34 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.outlined.Logout
 import androidx.compose.material.icons.outlined.AccountBalance
+import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.AccountTree
+import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.School
 import androidx.compose.material.icons.outlined.Translate
+import androidx.compose.material3.Badge
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,6 +69,7 @@ import com.example.R
 import com.example.data.model.BibleCatalog
 import com.example.data.model.Passage
 import com.example.data.model.Testament
+import com.example.data.model.UserProfile
 import com.example.data.model.Verse
 import com.example.ui.components.TestamentBadge
 import com.example.ui.components.testamentAccentColor
@@ -66,6 +80,7 @@ import com.example.ui.components.TransliterationLine
 import com.example.ui.theme.GreekScriptFamily
 import com.example.ui.theme.HebrewScriptFamily
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     lastPassage: Passage,
@@ -85,9 +100,14 @@ fun HomeScreen(
     onOpenTranslationsHub: () -> Unit = {},
     onOpenThematicConcordance: () -> Unit = {},
     onOpenThemeSettings: () -> Unit,
-    onOpenBooksMenu: () -> Unit = {}
+    onOpenBooksMenu: () -> Unit = {},
+    currentUserProfile: UserProfile? = null,
+    pendingUsersCount: Int = 0,
+    onOpenAdminPanel: () -> Unit = {},
+    onSignOut: () -> Unit = {}
 ) {
     val bgColor = MaterialTheme.colorScheme.background
+    var showAccountSheet by remember { mutableStateOf(false) }
 
     Box(
         modifier = Modifier.fillMaxSize(),
@@ -137,15 +157,33 @@ fun HomeScreen(
                             )
                         }
                     }
-                    IconButton(
-                        onClick = onOpenThemeSettings,
-                        modifier = Modifier.testTag("home_theme_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Palette,
-                            contentDescription = "Aparência e leitura",
-                            tint = MaterialTheme.colorScheme.onBackground
-                        )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = onOpenThemeSettings,
+                            modifier = Modifier.testTag("home_theme_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Palette,
+                                contentDescription = "Aparência e leitura",
+                                tint = MaterialTheme.colorScheme.onBackground
+                            )
+                        }
+                        if (currentUserProfile != null) {
+                            IconButton(
+                                onClick = { showAccountSheet = true },
+                                modifier = Modifier.testTag("home_account_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.AccountCircle,
+                                    contentDescription = "Minha conta",
+                                    tint = if (currentUserProfile.hasAdminPrivilege) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onBackground
+                                    }
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -284,6 +322,81 @@ fun HomeScreen(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                                 contentDescription = "Abrir passagem",
                                 tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (currentUserProfile?.hasAdminPrivilege == true) {
+                item(key = "admin_panel_card") {
+                    Surface(
+                        onClick = onOpenAdminPanel,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("home_admin_panel_card"),
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                        border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(MaterialTheme.colorScheme.primary),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.AdminPanelSettings,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onPrimary
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "ADMINISTRAÇÃO",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        letterSpacing = 0.8.sp,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Text(
+                                    text = "Controle de Usuários",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                )
+                                Text(
+                                    text = if (pendingUsersCount > 0) {
+                                        "$pendingUsersCount cadastro(s) aguardando aprovação"
+                                    } else {
+                                        "Gerenciar acessos, bloqueios e política de aprovação"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                                )
+                            }
+                            if (pendingUsersCount > 0) {
+                                Badge(
+                                    containerColor = MaterialTheme.colorScheme.error,
+                                    contentColor = MaterialTheme.colorScheme.onError,
+                                    modifier = Modifier.padding(end = 8.dp)
+                                ) {
+                                    Text("$pendingUsersCount")
+                                }
+                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                contentDescription = "Abrir controle de usuários",
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -868,6 +981,83 @@ fun HomeScreen(
 
             item(key = "bottom_pad") {
                 Spacer(modifier = Modifier.height(if (bgColor == Color.Unspecified) 0.dp else 8.dp))
+            }
+        }
+    }
+
+    if (showAccountSheet && currentUserProfile != null) {
+        ModalBottomSheet(
+            onDismissRequest = { showAccountSheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Minha conta",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = currentUserProfile.displayName,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = currentUserProfile.email,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = if (currentUserProfile.hasAdminPrivilege) "Administrador" else "Usuário aprovado",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
+                if (currentUserProfile.hasAdminPrivilege) {
+                    Button(
+                        onClick = {
+                            showAccountSheet = false
+                            onOpenAdminPanel()
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("account_sheet_admin_button")
+                    ) {
+                        Icon(Icons.Outlined.AdminPanelSettings, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Controle de Usuários")
+                    }
+                }
+                OutlinedButton(
+                    onClick = {
+                        showAccountSheet = false
+                        onSignOut()
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("account_sheet_signout_button")
+                ) {
+                    Icon(Icons.AutoMirrored.Outlined.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Sair da conta")
+                }
             }
         }
     }

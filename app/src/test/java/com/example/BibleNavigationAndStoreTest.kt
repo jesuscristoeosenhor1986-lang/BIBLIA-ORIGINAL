@@ -13,7 +13,7 @@ import com.example.data.corpus.CulturalContextData
 import com.example.data.corpus.CulturalSphere
 import com.example.data.local.FullBibleStore
 import com.example.data.model.BibleCatalog
-import com.example.ui.BibliaApp
+import com.example.ui.BibliaAuthenticatedApp
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -126,7 +126,7 @@ class BibleNavigationAndStoreTest {
     @Test
     fun `user can open OT and NT books and chapters in ReaderScreen`() {
         composeTestRule.setContent {
-            BibliaApp()
+            BibliaAuthenticatedApp()
         }
         composeTestRule.waitForIdle()
 

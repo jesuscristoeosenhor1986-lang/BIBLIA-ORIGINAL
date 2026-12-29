@@ -1,0 +1,180 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9._-]+$');
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isBootstrapAdmin() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'erivaldosantosbacelar@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin()
+        || (isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isOptionalBoundedString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidOptionalPhotoUrl(data) {
+      return !('photoUrl' in data)
+        || (data.photoUrl is string
+            && data.photoUrl.size() <= 512
+            && (data.photoUrl.size() == 0
+                || data.photoUrl.matches('^https://.*')
+                || data.photoUrl.matches('^http://.*')));
+    }
+
+    function isValidUserProfile(data, userId) {
+      let requiredKeys = ['userId', 'email', 'displayName', 'role', 'status', 'createdAt', 'updatedAt'];
+      let allowedKeys = [
+        'userId', 'email', 'displayName', 'photoUrl', 'churchOrGroup', 'accessNote',
+        'role', 'status', 'adminNote', 'createdAt', 'updatedAt', 'lastLoginAt'
+      ];
+      return data.keys().hasAll(requiredKeys)
+        && data.keys().hasOnly(allowedKeys)
+        && data.userId is string && data.userId == userId
+        && data.email is string && data.email.size() > 3 && data.email.size() <= 254
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.role in ['user', 'admin']
+        && data.status in ['pending', 'active', 'blocked']
+        && isOptionalBoundedString(data, 'churchOrGroup', 120)
+        && isOptionalBoundedString(data, 'accessNote', 400)
+        && isOptionalBoundedString(data, 'adminNote', 400)
+        && isValidOptionalPhotoUrl(data)
+        && data.createdAt is timestamp && data.createdAt <= request.time
+        && data.updatedAt is timestamp && data.updatedAt <= request.time
+        && (!('lastLoginAt' in data) || (data.lastLoginAt is timestamp && data.lastLoginAt <= request.time));
+    }
+
+    function allowsSelfActiveOnCreate() {
+      let configPath = /databases/$(database)/documents/app_config/access;
+      return exists(configPath) && get(configPath).data.requireApproval == false;
+    }
+
+    function isValidAdminDoc(data, userId) {
+      return data.keys().hasAll(['userId', 'email', 'grantedBy', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'email', 'grantedBy', 'createdAt'])
+        && data.userId is string && data.userId == userId
+        && data.email is string && data.email.size() > 3 && data.email.size() <= 254
+        && data.grantedBy is string && data.grantedBy.size() > 0 && data.grantedBy.size() <= 128
+        && data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isValidAppConfig(data) {
+      return data.keys().hasAll(['requireApproval', 'updatedBy', 'updatedAt'])
+        && data.keys().hasOnly(['requireApproval', 'welcomeMessage', 'updatedBy', 'updatedAt'])
+        && data.requireApproval is bool
+        && isOptionalBoundedString(data, 'welcomeMessage', 300)
+        && data.updatedBy is string && data.updatedBy == request.auth.uid
+        && data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    // User profiles (contain PII: owner or admin can get; only admin can list)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && request.auth.token.email is string
+        && incoming().email == request.auth.token.email
+        && (
+          (isBootstrapAdmin() && incoming().role == 'admin' && incoming().status == 'active')
+          || (incoming().role == 'user'
+              && !('adminNote' in incoming())
+              && (incoming().status == 'pending'
+                  || (incoming().status == 'active' && allowsSelfActiveOnCreate())))
+        );
+
+      allow update: if isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().userId == existing().userId
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && (
+          (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'role', 'status', 'adminNote', 'displayName', 'photoUrl',
+              'churchOrGroup', 'accessNote', 'lastLoginAt', 'updatedAt'
+            ])
+            && (
+              userId != request.auth.uid
+              || (incoming().role == existing().role && incoming().status == existing().status)
+            )
+          )
+          || (
+            isOwner(userId)
+            && incoming().role == existing().role
+            && incoming().status == existing().status
+            && (!('adminNote' in incoming())
+                ? !('adminNote' in existing())
+                : ('adminNote' in existing() && incoming().adminNote == existing().adminNote))
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'photoUrl', 'churchOrGroup', 'accessNote', 'lastLoginAt', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isValidId(userId) && isAdmin() && userId != request.auth.uid;
+    }
+
+    // Active administrators registry (authoritative check for rules)
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isValidId(userId)
+        && isValidAdminDoc(incoming(), userId)
+        && incoming().grantedBy == request.auth.uid
+        && (
+          isAdmin()
+          || (isBootstrapAdmin() && userId == request.auth.uid && incoming().email == request.auth.token.email)
+        );
+
+      allow update: if false;
+
+      allow delete: if isValidId(userId) && isAdmin() && userId != request.auth.uid;
+    }
+
+    // Global access policy (no PII; readable by signed-in users, writable only by admin)
+    match /app_config/{configId} {
+      allow get: if isSignedIn() && configId == 'access';
+      allow list: if false;
+
+      allow create, update: if isAdmin()
+        && configId == 'access'
+        && isValidAppConfig(incoming());
+
+      allow delete: if false;
+    }
+  }
+}
