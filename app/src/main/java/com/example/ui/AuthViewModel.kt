@@ -166,10 +166,12 @@ class AuthViewModel(
             try {
                 when (val result = googleAuthHelper.signInWithGoogleButton(activityContext)) {
                     is GoogleSignInResult.Success -> {
-                        // AuthStateListener triggers profile observation and optional signup.
-                        ensureUserRegisteredIfNeeded(result.user, fromSignupTab)
+                        // AuthStateListener handles profile observation and bootstrap/signup cleanly once.
+                        Unit
                     }
-                    is GoogleSignInResult.Cancelled -> Unit
+                    is GoogleSignInResult.Cancelled -> {
+                        _authError.value = "Login com Google cancelado. Toque novamente e selecione uma conta Google ativa no aparelho."
+                    }
                     is GoogleSignInResult.NoSavedCredential -> {
                         _authError.value = "Nenhuma conta Google encontrada neste dispositivo."
                     }
@@ -455,7 +457,11 @@ class AuthViewModel(
                 accessNote = _regNote.value
             )
             res.onFailure { err ->
-                _authError.value = mapFirestoreErrorMessage(err)
+                val msg = mapFirestoreErrorMessage(err)
+                _authError.value = msg
+                if (repository.isBootstrapAdmin(user)) {
+                    _gateState.value = AuthGateState.Error(message = msg)
+                }
             }
         } else if (current != null) {
             repository.registerOrTouchUser(
@@ -468,6 +474,28 @@ class AuthViewModel(
     }
 
     private fun publishProfileState(profile: UserProfile) {
+        val currentUser = auth.currentUser
+        if (repository.isBootstrapAdmin(currentUser) &&
+            (!profile.hasAdminPrivilege || profile.status != AccessStatus.ACTIVE)
+        ) {
+            val repaired = profile.copy(role = UserRole.ADMIN, status = AccessStatus.ACTIVE)
+            _gateState.value = AuthGateState.Approved(repaired)
+            viewModelScope.launch {
+                val res = repository.registerOrTouchUser(
+                    firebaseUser = currentUser!!,
+                    displayName = profile.displayName,
+                    churchOrGroup = profile.churchOrGroup,
+                    accessNote = profile.accessNote
+                )
+                res.onSuccess {
+                    startAdminUsersListenerIfNeeded()
+                }.onFailure { err ->
+                    _authError.value = mapFirestoreErrorMessage(err)
+                }
+            }
+            return
+        }
+
         when {
             profile.hasAdminPrivilege -> {
                 _gateState.value = AuthGateState.Approved(profile)

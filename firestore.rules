@@ -30,7 +30,8 @@ service cloud.firestore {
     function isBootstrapAdmin() {
       return isSignedIn()
         && request.auth.token.email_verified == true
-        && request.auth.token.email == 'erivaldosantosbacelar@gmail.com';
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == 'erivaldosantosbacelar@gmail.com';
     }
 
     function isAdmin() {
@@ -105,7 +106,7 @@ service cloud.firestore {
         && isOwner(userId)
         && isValidUserProfile(incoming(), userId)
         && request.auth.token.email is string
-        && incoming().email == request.auth.token.email
+        && incoming().email.lower() == request.auth.token.email.lower()
         && (
           (isBootstrapAdmin() && incoming().role == 'admin' && incoming().status == 'active')
           || (incoming().role == 'user'
@@ -129,6 +130,7 @@ service cloud.firestore {
             && (
               userId != request.auth.uid
               || (incoming().role == existing().role && incoming().status == existing().status)
+              || (isBootstrapAdmin() && incoming().role == 'admin' && incoming().status == 'active')
             )
           )
           || (
@@ -157,7 +159,9 @@ service cloud.firestore {
         && incoming().grantedBy == request.auth.uid
         && (
           isAdmin()
-          || (isBootstrapAdmin() && userId == request.auth.uid && incoming().email == request.auth.token.email)
+          || (isBootstrapAdmin()
+              && userId == request.auth.uid
+              && incoming().email.lower() == request.auth.token.email.lower())
         );
 
       allow update: if false;

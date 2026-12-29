@@ -232,4 +232,48 @@ describe('Bíblia Original — Firestore Security Rules', () => {
     // Admin can delete another user
     await assertSucceeds(admin.collection('users').doc(ALICE_UID).delete());
   });
+
+  it('allows mixed-case verified bootstrap admin email to self-heal from pending/user to admin/active', async () => {
+    const mixedEmail = 'ErivaldoSantosBacelar@gmail.com';
+    const uid = 'bootstrap_mixed_uid';
+
+    // Simulate a previously saved pending/user doc via admin bypass
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.firestore().collection('users').doc(uid).set(makeUserDoc({
+        userId: uid,
+        email: mixedEmail,
+        displayName: 'Erivaldo',
+        role: 'user',
+        status: 'pending'
+      }));
+    });
+
+    const bootstrap = testEnv.authenticatedContext(uid, {
+      email: mixedEmail,
+      email_verified: true
+    }).firestore();
+
+    // Bootstrap admin self-heals to admin/active and creates /admins doc
+    await assertSucceeds(bootstrap.collection('users').doc(uid).update({
+      role: 'admin',
+      status: 'active',
+      updatedAt: PAST_DATE
+    }));
+    await assertSucceeds(bootstrap.collection('admins').doc(uid).set({
+      userId: uid,
+      email: mixedEmail,
+      grantedBy: uid,
+      createdAt: PAST_DATE
+    }));
+
+    // Still cannot demote/block self
+    await assertFails(bootstrap.collection('users').doc(uid).update({
+      role: 'user',
+      updatedAt: PAST_DATE
+    }));
+    await assertFails(bootstrap.collection('users').doc(uid).update({
+      status: 'blocked',
+      updatedAt: PAST_DATE
+    }));
+  });
 });

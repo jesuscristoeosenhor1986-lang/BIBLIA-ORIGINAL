@@ -100,14 +100,14 @@ class GoogleAuthHelper(private val appContext: Context) {
             Log.i(TAG, "Google sign-in cancelled by user: ${e.message}")
             GoogleSignInResult.Cancelled
         } catch (e: GetCredentialException) {
-            Log.e(TAG, "Credential Manager error during Google sign-in", e)
+            Log.e(TAG, "Credential Manager error during Google sign-in: type=${e.type}", e)
             GoogleSignInResult.Failure(
-                "Não foi possível conectar com a conta Google. Verifique se há uma conta Google configurada no aparelho."
+                "Não foi possível conectar com a conta Google (${e.type}). Verifique se há uma conta Google configurada no aparelho."
             )
         } catch (e: Exception) {
             Log.e(TAG, "Firebase Google sign-in error", e)
             GoogleSignInResult.Failure(
-                "Falha ao autenticar com o Google. Tente novamente em instantes."
+                "Falha ao autenticar com o Google: ${e.message ?: "tente novamente em instantes."}"
             )
         }
     }
