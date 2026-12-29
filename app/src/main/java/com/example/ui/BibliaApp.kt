@@ -68,9 +68,13 @@ import com.example.ui.screens.BookmarksScreen
 import com.example.ui.screens.BooksScreen
 import com.example.ui.screens.CulturalContextScreen
 import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.MasoreticHubScreen
+import com.example.ui.screens.MasoreticSymbolGuideScreen
 import com.example.ui.screens.ReaderScreen
 import com.example.ui.screens.ReaderSettingsSheet
 import com.example.ui.screens.SearchScreen
+import com.example.ui.screens.ThematicConcordanceScreen
+import com.example.ui.screens.TranslationsHubScreen
 import com.example.ui.theme.BibliaOriginalTheme
 
 private object Routes {
@@ -82,6 +86,10 @@ private object Routes {
     const val READER = "reader/{passageId}?verseId={verseId}"
     const val ALPHABET = "alphabet/{testament}"
     const val CULTURAL_CONTEXT = "cultural_context/{testament}"
+    const val MASORETIC_HUB = "masoretic_hub"
+    const val MASORETIC_SYMBOLS = "masoretic_symbols?symbolId={symbolId}"
+    const val TRANSLATIONS_HUB = "translations_hub"
+    const val THEMATIC_CONCORDANCE = "thematic_concordance"
 
     fun reader(passageId: String, verseId: String? = null): String =
         if (verseId != null) {
@@ -92,6 +100,8 @@ private object Routes {
 
     fun alphabet(testament: Testament): String = "alphabet/${testament.name}"
     fun culturalContext(testament: Testament): String = "cultural_context/${testament.name}"
+    fun masoreticSymbols(symbolId: String? = null): String =
+        if (!symbolId.isNullOrBlank()) "masoretic_symbols?symbolId=${Uri.encode(symbolId)}" else "masoretic_symbols"
 }
 
 private data class TopDestination(
@@ -121,6 +131,7 @@ fun BibliaApp(vm: BibliaViewModel = viewModel()) {
     val wordMatchMode by vm.wordMatchMode.collectAsStateWithLifecycle()
     val searchTestamentFilter by vm.searchTestamentFilter.collectAsStateWithLifecycle()
     val searchBookFilter by vm.searchBookFilter.collectAsStateWithLifecycle()
+    val searchLanguageScope by vm.searchLanguageScope.collectAsStateWithLifecycle()
     val wordCountSummary by vm.wordCountSummary.collectAsStateWithLifecycle()
     val isSearching by vm.isSearching.collectAsStateWithLifecycle()
     val totalVersesCount by vm.totalVersesCount.collectAsStateWithLifecycle()
@@ -131,6 +142,26 @@ fun BibliaApp(vm: BibliaViewModel = viewModel()) {
     val chapterCulturalState by vm.chapterCulturalState.collectAsStateWithLifecycle()
     val aiChatState by vm.aiChatState.collectAsStateWithLifecycle()
     val audioState by vm.audioState.collectAsStateWithLifecycle()
+    val chapterTranslations by vm.chapterTranslations.collectAsStateWithLifecycle()
+    val chapterTranslationState by vm.chapterTranslationState.collectAsStateWithLifecycle()
+    val showOriginalSourceForChapter by vm.showOriginalSourceForChapter.collectAsStateWithLifecycle()
+    val masoreticChapterData by vm.masoreticChapterData.collectAsStateWithLifecycle()
+    val masoreticBookSummaries by vm.masoreticBookSummaries.collectAsStateWithLifecycle()
+    val ketivQereVerses by vm.ketivQereVerses.collectAsStateWithLifecycle()
+    val masoreticHubSelectedBook by vm.masoreticHubSelectedBook.collectAsStateWithLifecycle()
+    val masoreticHubLoading by vm.masoreticHubLoading.collectAsStateWithLifecycle()
+    val masoreticPreviewVerse by vm.masoreticPreviewVerse.collectAsStateWithLifecycle()
+    val activeTranslationChapter by vm.activeTranslationChapter.collectAsStateWithLifecycle()
+    val activeTranslationLoading by vm.activeTranslationLoading.collectAsStateWithLifecycle()
+    val activeTranslationError by vm.activeTranslationError.collectAsStateWithLifecycle()
+    val verseComparisonEntries by vm.verseComparisonEntries.collectAsStateWithLifecycle()
+    val ptTranslationVerseCounts by vm.ptTranslationVerseCounts.collectAsStateWithLifecycle()
+    val cachedRemoteChapterCounts by vm.cachedRemoteChapterCounts.collectAsStateWithLifecycle()
+    val remoteCatalogState by vm.remoteCatalogState.collectAsStateWithLifecycle()
+    val translationPreviews by vm.translationPreviews.collectAsStateWithLifecycle()
+    val chapterCrossRefs by vm.chapterCrossRefs.collectAsStateWithLifecycle()
+    val activeVerseParallels by vm.activeVerseParallels.collectAsStateWithLifecycle()
+    val activeVerseParentheticals by vm.activeVerseParentheticals.collectAsStateWithLifecycle()
 
     var showHomeSettings by remember { mutableStateOf(false) }
 
@@ -301,6 +332,7 @@ fun BibliaApp(vm: BibliaViewModel = viewModel()) {
                                     featuredVerse = vm.featuredVerse,
                                     otCount = vm.oldTestamentCount,
                                     ntCount = vm.newTestamentCount,
+                                    apocryphaCount = vm.apocryphaCount,
                                     totalVersesCount = totalVersesCount,
                                     bookmarksCount = bookmarksCount,
                                     onOpenPassage = openPassage,
@@ -316,6 +348,18 @@ fun BibliaApp(vm: BibliaViewModel = viewModel()) {
                                     },
                                     onOpenAiStudy = {
                                         navigateTopLevel(Routes.AI_STUDY)
+                                    },
+                                    onOpenMasoreticHub = {
+                                        navController.navigate(Routes.MASORETIC_HUB)
+                                    },
+                                    onOpenMasoreticSymbols = {
+                                        navController.navigate(Routes.masoreticSymbols())
+                                    },
+                                    onOpenTranslationsHub = {
+                                        navController.navigate(Routes.TRANSLATIONS_HUB)
+                                    },
+                                    onOpenThematicConcordance = {
+                                        navController.navigate(Routes.THEMATIC_CONCORDANCE)
                                     },
                                     onOpenThemeSettings = { showHomeSettings = true },
                                     onOpenBooksMenu = openBooksMenu
@@ -344,11 +388,16 @@ fun BibliaApp(vm: BibliaViewModel = viewModel()) {
                                     wordMatchMode = wordMatchMode,
                                     testamentFilter = searchTestamentFilter,
                                     bookFilter = searchBookFilter,
+                                    languageScope = searchLanguageScope,
                                     isSearching = isSearching,
                                     onQueryChange = vm::updateSearchQuery,
                                     onMatchModeChange = vm::setWordMatchMode,
+                                    onLanguageScopeChange = vm::setSearchLanguageScope,
                                     onTestamentFilterChange = vm::setSearchTestamentFilter,
                                     onBookFilterChange = vm::setSearchBookFilter,
+                                    onOpenThematicConcordance = {
+                                        navController.navigate(Routes.THEMATIC_CONCORDANCE)
+                                    },
                                     onOpenVerse = openPassage
                                 )
                             }
@@ -440,6 +489,12 @@ fun BibliaApp(vm: BibliaViewModel = viewModel()) {
                                 } else {
                                     val activePassage = passage
                                     val (prevId, nextId) = vm.getAdjacentPassageIds(activePassage.id)
+                                    LaunchedEffect(activePassage.id, settings.activeTranslationId) {
+                                        vm.prepareChapterPtBr(activePassage)
+                                        vm.loadMasoreticChapter(activePassage)
+                                        vm.loadCrossRefsForChapter(activePassage)
+                                        vm.loadActiveTranslationForChapter(activePassage, settings.activeTranslationId)
+                                    }
                                     ReaderScreen(
                                         passage = activePassage,
                                         focusVerseId = verseId,
@@ -449,6 +504,11 @@ fun BibliaApp(vm: BibliaViewModel = viewModel()) {
                                         settings = settings,
                                         markers = markers,
                                         audioState = audioState,
+                                        translatedVersesPtBr = chapterTranslations[activePassage.id].orEmpty(),
+                                        translationState = chapterTranslationState,
+                                        showOriginalSource = activePassage.id in showOriginalSourceForChapter,
+                                        onTranslateChapter = { vm.prepareChapterPtBr(activePassage, forceTranslate = true) },
+                                        onToggleShowOriginalSource = { vm.toggleShowOriginalForChapter(activePassage.id) },
                                         onBack = {
                                             vm.stopAudio()
                                             navController.popBackStack()
@@ -499,7 +559,47 @@ fun BibliaApp(vm: BibliaViewModel = viewModel()) {
                                         onClearVerseAnalysis = vm::clearVerseAnalysis,
                                         chapterCulturalState = chapterCulturalState,
                                         onAnalyzeChapterCulture = vm::analyzeChapterCulturalContext,
-                                        onClearChapterCulture = vm::clearChapterCulturalContext
+                                        onClearChapterCulture = vm::clearChapterCulturalContext,
+                                        masoreticChapterData = masoreticChapterData,
+                                        onMasoreticDisplayModeChange = vm::setMasoreticDisplayMode,
+                                        onPronunciationViewModeChange = vm::setPronunciationViewMode,
+                                        onSpeakHebrewTradition = { targetId, title, hebrewText, style ->
+                                            vm.speakHebrewTradition(targetId, title, hebrewText, style)
+                                        },
+                                        onOpenMasoreticSymbolGuide = { symbolId ->
+                                            navController.navigate(Routes.masoreticSymbols(symbolId))
+                                        },
+                                        onOpenMasoreticHub = {
+                                            navController.navigate(Routes.MASORETIC_HUB)
+                                        },
+                                        onAskAiAboutMasoretic = { prompt ->
+                                            vm.sendAiChatMessage(prompt)
+                                            navigateTopLevel(Routes.AI_STUDY)
+                                        },
+                                        activeTranslationChapter = activeTranslationChapter,
+                                        activeTranslationLoading = activeTranslationLoading,
+                                        activeTranslationError = activeTranslationError,
+                                        verseComparisonEntries = verseComparisonEntries,
+                                        cachedRemoteChapterCounts = cachedRemoteChapterCounts,
+                                        onSelectActiveTranslation = vm::setActiveTranslation,
+                                        onLoadVerseComparisons = vm::loadVerseComparisons,
+                                        onClearVerseComparisons = vm::clearVerseComparisons,
+                                        onOpenTranslationsHub = {
+                                            navController.navigate(Routes.TRANSLATIONS_HUB)
+                                        },
+                                        chapterCrossRefs = chapterCrossRefs,
+                                        activeVerseParallels = activeVerseParallels,
+                                        activeVerseParentheticals = activeVerseParentheticals,
+                                        onLoadVerseStudyDetails = vm::loadVerseStudyDetails,
+                                        onClearVerseStudyDetails = vm::clearVerseStudyDetails,
+                                        onOpenThematicConcordance = {
+                                            navController.navigate(Routes.THEMATIC_CONCORDANCE)
+                                        },
+                                        onOpenParallelVerse = { targetPassageId, targetVerseId ->
+                                            vm.stopAudio()
+                                            vm.markPassageOpened(targetPassageId)
+                                            navController.navigate(Routes.reader(targetPassageId, targetVerseId))
+                                        }
                                     )
                                 }
                             }
@@ -547,6 +647,100 @@ fun BibliaApp(vm: BibliaViewModel = viewModel()) {
                                         navigateTopLevel(Routes.AI_STUDY)
                                     },
                                     onBack = { navController.popBackStack() }
+                                )
+                            }
+
+                            composable(Routes.MASORETIC_HUB) {
+                                MasoreticHubScreen(
+                                    bookSummaries = masoreticBookSummaries,
+                                    ketivQereVerses = ketivQereVerses,
+                                    selectedBookOrder = masoreticHubSelectedBook,
+                                    isLoading = masoreticHubLoading,
+                                    previewVerse = masoreticPreviewVerse,
+                                    audioState = audioState,
+                                    onLoadData = { bookOrder -> vm.loadMasoreticHub(bookOrder) },
+                                    onOpenChapterInMode = { bookOrder, chapter, verseId, mode ->
+                                        vm.setMasoreticDisplayMode(mode)
+                                        openPassage(BibleCatalog.chapterId(bookOrder, chapter), verseId)
+                                    },
+                                    onOpenSymbolGuide = { symbolId ->
+                                        navController.navigate(Routes.masoreticSymbols(symbolId))
+                                    },
+                                    onSpeakHebrewStyle = { targetId, title, hebrewText, style ->
+                                        vm.speakHebrewTradition(targetId, title, hebrewText, style)
+                                    },
+                                    onCycleSpeechRate = vm::cycleSpeechRate,
+                                    onRetryAudio = vm::retryLastAudio,
+                                    onStopAudio = vm::stopAudio,
+                                    onBack = {
+                                        vm.stopAudio()
+                                        navController.popBackStack()
+                                    }
+                                )
+                            }
+
+                            composable(Routes.TRANSLATIONS_HUB) {
+                                LaunchedEffect(Unit) {
+                                    vm.loadTranslationsHub()
+                                }
+                                TranslationsHubScreen(
+                                    activeTranslationId = settings.activeTranslationId,
+                                    comparisonIds = settings.comparisonTranslationIds,
+                                    ptVerseCounts = ptTranslationVerseCounts,
+                                    cachedRemoteCounts = cachedRemoteChapterCounts,
+                                    previews = translationPreviews,
+                                    remoteCatalogState = remoteCatalogState,
+                                    onSetActiveTranslation = vm::setActiveTranslation,
+                                    onToggleComparison = vm::toggleComparisonTranslation,
+                                    onFetchWorldPreview = vm::fetchWorldPreview,
+                                    onRefreshRemoteCatalog = { vm.fetchRemoteCatalog(forceRefresh = true) },
+                                    onOpenSampleReader = {
+                                        openPassage(settings.lastPassageId, null)
+                                    },
+                                    onBack = { navController.popBackStack() }
+                                )
+                            }
+
+                            composable(Routes.THEMATIC_CONCORDANCE) {
+                                ThematicConcordanceScreen(
+                                    onOpenVerse = { targetPassageId, targetVerseId ->
+                                        openPassage(targetPassageId, targetVerseId)
+                                    },
+                                    onSearchStrong = { strongCode ->
+                                        vm.searchWordOccurrences(strongCode)
+                                        navigateTopLevel(Routes.SEARCH)
+                                    },
+                                    onBack = { navController.popBackStack() }
+                                )
+                            }
+
+                            composable(
+                                route = Routes.MASORETIC_SYMBOLS,
+                                arguments = listOf(
+                                    navArgument("symbolId") {
+                                        type = NavType.StringType
+                                        nullable = true
+                                        defaultValue = null
+                                    }
+                                )
+                            ) { entry ->
+                                val symbolId = entry.arguments?.getString("symbolId")
+                                MasoreticSymbolGuideScreen(
+                                    initialSymbolId = symbolId,
+                                    audioState = audioState,
+                                    onSpeakHebrewStyle = { targetId, title, hebrewText, style ->
+                                        vm.speakHebrewTradition(targetId, title, hebrewText, style, usePauses = false)
+                                    },
+                                    onOpenExamplePassage = { passageId ->
+                                        openPassage(passageId, null)
+                                    },
+                                    onCycleSpeechRate = vm::cycleSpeechRate,
+                                    onRetryAudio = vm::retryLastAudio,
+                                    onStopAudio = vm::stopAudio,
+                                    onBack = {
+                                        vm.stopAudio()
+                                        navController.popBackStack()
+                                    }
                                 )
                             }
                         }

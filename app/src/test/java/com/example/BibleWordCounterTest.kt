@@ -3,6 +3,7 @@ package com.example
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.BibleWordCounter
 import com.example.data.local.FullBibleStore
+import com.example.data.model.SearchLanguageScope
 import com.example.data.model.Testament
 import com.example.data.model.WordMatchMode
 import kotlinx.coroutines.runBlocking
@@ -93,11 +94,11 @@ class BibleWordCounterTest {
         assertTrue(exactSummary.totalOccurrences >= exactSummary.totalVerses)
         assertEquals(
             exactSummary.totalOccurrences,
-            exactSummary.otOccurrences + exactSummary.ntOccurrences
+            exactSummary.otOccurrences + exactSummary.ntOccurrences + exactSummary.apocryphaOccurrences
         )
         assertEquals(
             exactSummary.totalVerses,
-            exactSummary.otVerses + exactSummary.ntVerses
+            exactSummary.otVerses + exactSummary.ntVerses + exactSummary.apocryphaVerses
         )
         assertEquals(
             exactSummary.totalOccurrences,
@@ -156,5 +157,157 @@ class BibleWordCounterTest {
         assertTrue(agapeSummary.ntOccurrences > 50)
         assertTrue(agapeSummary.bookCounts.all { it.testament == Testament.NEW })
         assertTrue(agape.hits.isNotEmpty())
+    }
+
+    @Test
+    fun normalize_foldsGreekFinalSigmaAndAccents() {
+        val polytonic = BibleWordCounter.normalize("λόγος")
+        val plainSigma = BibleWordCounter.normalize("λογος")
+        val medialSigma = BibleWordCounter.normalize("λογοσ")
+        assertEquals(polytonic, plainSigma)
+        assertEquals(polytonic, medialSigma)
+        assertEquals(BibleWordCounter.normalize("ἀγάπη"), BibleWordCounter.normalize("αγαπη"))
+        assertTrue(BibleWordCounter.isGreekScriptText("λόγος"))
+    }
+
+    @Test
+    fun fullBibleStore_greekUnicodeAndTranslitSearch_findsNtBooksAndHighlights() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val store = FullBibleStore(context)
+        assertTrue(store.ensureReady())
+
+        val unicodeRes = store.searchWithCounts(
+            query = "λόγος",
+            matchMode = WordMatchMode.EXACT_WORD,
+            testamentFilter = null,
+            bookOrderFilter = null,
+            curatedByRef = emptyMap(),
+            limit = 20,
+            languageScope = SearchLanguageScope.GREEK_NT
+        )
+        val unicodeSummary = unicodeRes.summary!!
+        assertTrue(unicodeSummary.isOriginalScriptQuery)
+        assertTrue(unicodeSummary.totalOccurrences > 0)
+        assertEquals(0, unicodeSummary.otOccurrences)
+        assertEquals(unicodeSummary.totalOccurrences, unicodeSummary.ntOccurrences)
+        assertTrue(unicodeSummary.bookCounts.all { it.testament == Testament.NEW })
+        assertTrue(unicodeRes.hits.any { it.highlightedOriginalTerms.isNotEmpty() })
+
+        val translitRes = store.searchWithCounts(
+            query = "logos",
+            matchMode = WordMatchMode.EXACT_WORD,
+            testamentFilter = null,
+            bookOrderFilter = null,
+            curatedByRef = emptyMap(),
+            limit = 20,
+            languageScope = SearchLanguageScope.GREEK_NT
+        )
+        val translitSummary = translitRes.summary!!
+        assertTrue(translitSummary.isOriginalScriptQuery)
+        assertTrue(translitSummary.totalOccurrences > 0)
+        assertEquals(0, translitSummary.otOccurrences)
+        assertTrue(translitRes.hits.any { it.highlightedOriginalTerms.isNotEmpty() })
+
+        val autoRes = store.searchWithCounts(
+            query = "agape",
+            matchMode = WordMatchMode.EXACT_WORD,
+            testamentFilter = null,
+            bookOrderFilter = null,
+            curatedByRef = emptyMap(),
+            limit = 20,
+            languageScope = SearchLanguageScope.AUTO
+        )
+        val autoSummary = autoRes.summary!!
+        assertTrue(autoSummary.ntOccurrences > 0)
+        assertEquals(0, autoSummary.otOccurrences)
+        assertTrue(autoRes.hits.any { it.matchReason.startsWith("Grego") })
+    }
+
+    @Test
+    fun normalize_foldsHebrewNiqqudAndSofitLetters() {
+        val pointed = BibleWordCounter.normalize("שָׁלוֹם")
+        val unpointed = BibleWordCounter.normalize("שלום")
+        val medialMem = BibleWordCounter.normalize("שלומ")
+        assertEquals(pointed, unpointed)
+        assertEquals(pointed, medialMem)
+        assertTrue(BibleWordCounter.isHebrewScriptText("שָׁלוֹם"))
+        assertEquals(
+            BibleWordCounter.normalizeHebrewTranslit("torah"),
+            BibleWordCounter.normalizeHebrewTranslit("tora")
+        )
+        assertEquals(
+            BibleWordCounter.normalizeHebrewTranslit("kadosh"),
+            BibleWordCounter.normalizeHebrewTranslit("qadosh")
+        )
+        assertEquals(
+            "ruach",
+            BibleWordCounter.normalizeHebrewTranslit(
+                com.example.data.local.ScriptTransliterator.transliterateHebrew("רוּחַ")
+            )
+        )
+    }
+
+    @Test
+    fun fullBibleStore_hebrewUnicodeAndTranslitSearch_findsOtBooksAndHighlights() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val store = FullBibleStore(context)
+        assertTrue(store.ensureReady())
+
+        val unicodeRes = store.searchWithCounts(
+            query = "שלום",
+            matchMode = WordMatchMode.EXACT_WORD,
+            testamentFilter = null,
+            bookOrderFilter = null,
+            curatedByRef = emptyMap(),
+            limit = 20,
+            languageScope = SearchLanguageScope.HEBREW_OT
+        )
+        val unicodeSummary = unicodeRes.summary!!
+        assertTrue(unicodeSummary.isOriginalScriptQuery)
+        assertTrue(unicodeSummary.totalOccurrences > 0)
+        assertEquals(0, unicodeSummary.ntOccurrences)
+        assertEquals(unicodeSummary.totalOccurrences, unicodeSummary.otOccurrences)
+        assertTrue(unicodeSummary.bookCounts.all { it.testament == Testament.OLD })
+        assertTrue(unicodeRes.hits.any { it.highlightedOriginalTerms.isNotEmpty() })
+
+        val translitRes = store.searchWithCounts(
+            query = "shalom",
+            matchMode = WordMatchMode.EXACT_WORD,
+            testamentFilter = null,
+            bookOrderFilter = null,
+            curatedByRef = emptyMap(),
+            limit = 20,
+            languageScope = SearchLanguageScope.HEBREW_OT
+        )
+        val translitSummary = translitRes.summary!!
+        assertTrue(translitSummary.isOriginalScriptQuery)
+        assertTrue(translitSummary.totalOccurrences > 0)
+        assertEquals(0, translitSummary.ntOccurrences)
+        assertTrue(translitRes.hits.any { it.highlightedOriginalTerms.isNotEmpty() })
+
+        val ruachRes = store.searchWithCounts(
+            query = "ruach",
+            matchMode = WordMatchMode.EXACT_WORD,
+            testamentFilter = null,
+            bookOrderFilter = null,
+            curatedByRef = emptyMap(),
+            limit = 20,
+            languageScope = SearchLanguageScope.HEBREW_OT
+        )
+        assertTrue(ruachRes.summary!!.otOccurrences > 0)
+
+        val autoRes = store.searchWithCounts(
+            query = "chesed",
+            matchMode = WordMatchMode.EXACT_WORD,
+            testamentFilter = null,
+            bookOrderFilter = null,
+            curatedByRef = emptyMap(),
+            limit = 20,
+            languageScope = SearchLanguageScope.AUTO
+        )
+        val autoSummary = autoRes.summary!!
+        assertTrue(autoSummary.otOccurrences > 0)
+        assertEquals(0, autoSummary.ntOccurrences)
+        assertTrue(autoRes.hits.any { it.matchReason.startsWith("Hebraico") })
     }
 }

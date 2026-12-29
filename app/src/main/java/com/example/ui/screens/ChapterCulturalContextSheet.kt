@@ -214,6 +214,14 @@ fun ChapterCulturalContextSheet(
                         )
                     }
 
+                    is VerseAnalysisUiState.StructuredSchoolsSuccess -> {
+                        AiFormattedText(
+                            markdown = state.exegesis.toShareableText(),
+                            accentColor = accent,
+                            modifier = Modifier.testTag("chapter_cultural_content")
+                        )
+                    }
+
                     is VerseAnalysisUiState.Error -> {
                         Surface(
                             color = MaterialTheme.colorScheme.errorContainer,

@@ -6,10 +6,13 @@ import java.text.Normalizer
 
 object ScriptTransliterator {
     private val strongRegex = Regex("<S>(\\d+)</S>")
+    private val strongBlockRegex = Regex("<S>[^<]*</S>")
     private val anyTagRegex = Regex("<[^>]+>")
 
     fun stripTags(taggedText: String): String =
-        anyTagRegex.replace(taggedText, "").replace(Regex("\\s+"), " ").trim()
+        anyTagRegex.replace(strongBlockRegex.replace(taggedText, ""), "")
+            .replace(Regex("\\s+"), " ")
+            .trim()
 
     fun parseInterlinearWords(taggedText: String, testament: Testament): List<InterlinearWord> {
         val prefix = if (testament == Testament.OLD) "H" else "G"
@@ -26,7 +29,7 @@ object ScriptTransliterator {
             for (sub in subTokens) {
                 val strongMatch = strongRegex.find(sub)
                 val strongNum = strongMatch?.groupValues?.getOrNull(1)
-                val cleanOriginal = anyTagRegex.replace(sub, "").trim()
+                val cleanOriginal = stripTags(sub)
                 if (cleanOriginal.isEmpty()) continue
                 val code = if (strongNum != null) "$prefix$strongNum" else "$prefix—"
                 val translit = if (testament == Testament.OLD) {
@@ -40,10 +43,10 @@ object ScriptTransliterator {
                         transliteration = translit,
                         ptGloss = if (strongNum != null) code else "—",
                         strongCode = code,
-                        morphology = if (testament == Testament.OLD) {
-                            "Hebraico/Aramaico · Westminster Leningrad Codex"
-                        } else {
-                            "Grego Koinê · Tischendorf 8ª Ed."
+                        morphology = when (testament) {
+                            Testament.OLD -> "Hebraico/Aramaico · Westminster Leningrad Codex"
+                            Testament.NEW -> "Grego Koinê · Tischendorf 8ª Ed."
+                            Testament.APOCRYPHA -> "Grego (Septuaginta · Swete 1930)"
                         },
                         rootMeaning = if (strongNum != null) {
                             "Definição completa de $code (BDB/Thayer) em Português (BR)."
@@ -123,11 +126,26 @@ object ScriptTransliterator {
                 }
 
                 val cons = mapHebrewConsonant(ch, hasDagesh, hasShinDot, hasSinDot)
-                sb.append(cons)
+                val isWordEnd = j >= n || input[j].isWhitespace() || input[j] == '\u05BE' || input[j] == '\u05C3'
+                val isFurtivePatach = isWordEnd &&
+                    (ch == 'ח' || ch == 'ע') &&
+                    vowels.size == 1 &&
+                    vowels[0] == '\u05B7' &&
+                    sb.isNotEmpty() &&
+                    !sb.last().isWhitespace() &&
+                    sb.last() != '-'
 
-                // Emit vowels
-                for (v in vowels) {
-                    sb.append(mapHebrewVowel(v, isWordStart = (sb.length == cons.length || (sb.length > cons.length && sb[sb.length - cons.length - 1].isWhitespace()))))
+                if (isFurtivePatach) {
+                    sb.append('a')
+                    sb.append(cons)
+                } else {
+                    sb.append(cons)
+                    // Emit vowels
+                    val isWordStart = sb.length == cons.length ||
+                        (sb.length > cons.length && sb[sb.length - cons.length - 1].isWhitespace())
+                    for (v in vowels) {
+                        sb.append(mapHebrewVowel(v, isWordStart = isWordStart))
+                    }
                 }
                 i = j
             } else {

@@ -14,6 +14,11 @@ enum class Testament(
         shortLabel = "NT",
         fullLabel = "Novo Testamento",
         languageLabel = "Grego Koinê"
+    ),
+    APOCRYPHA(
+        shortLabel = "AP",
+        fullLabel = "Apócrifos / Deuterocanônicos",
+        languageLabel = "Grego LXX"
     )
 }
 
@@ -91,7 +96,12 @@ enum class CanonSection(
     ACTS("Atos dos Apóstolos", Testament.NEW),
     PAULINE_EPISTLES("Epístolas Paulinas", Testament.NEW),
     GENERAL_EPISTLES("Epístolas Gerais", Testament.NEW),
-    APOCALYPSE("Profético", Testament.NEW)
+    APOCALYPSE("Profético", Testament.NEW),
+    DEUTEROCANONICAL("Deuterocanônicos", Testament.APOCRYPHA),
+    APOCRYPHA_SEPTUAGINT("Apócrifos e Septuaginta", Testament.APOCRYPHA),
+    PSEUDEPIGRAPHA("Pseudoepígrafos e Qumran", Testament.APOCRYPHA),
+    TESTAMENTS("Testamentos dos Patriarcas", Testament.APOCRYPHA),
+    NT_APOCRYPHA_FATHERS("Apócrifos do NT e Pais Apostólicos", Testament.APOCRYPHA)
 }
 
 data class Passage(
@@ -106,7 +116,11 @@ data class Passage(
     val verseRangeLabel: String,
     val verses: List<Verse>,
     val bookOrder: Int = 0,
-    val section: CanonSection = if (testament == Testament.OLD) CanonSection.PENTATEUCH else CanonSection.GOSPELS
+    val section: CanonSection = when (testament) {
+        Testament.OLD -> CanonSection.PENTATEUCH
+        Testament.NEW -> CanonSection.GOSPELS
+        Testament.APOCRYPHA -> CanonSection.DEUTEROCANONICAL
+    }
 ) {
     val referenceLabel: String get() = "$bookNamePt $chapter:$verseRangeLabel"
 }
@@ -126,6 +140,13 @@ data class AlphabetEntry(
 enum class WordMatchMode(val label: String) {
     EXACT_WORD("Palavra exata"),
     CONTAINS("Incluir trechos")
+}
+
+enum class SearchLanguageScope(val label: String) {
+    AUTO("Todos"),
+    HEBREW_OT("Hebraico (AT)"),
+    GREEK_NT("Grego (NT)"),
+    PORTUGUESE("Português")
 }
 
 data class BookOccurrenceCount(
@@ -149,7 +170,9 @@ data class WordCountSummary(
     val otVerses: Int,
     val ntOccurrences: Int,
     val ntVerses: Int,
-    val bookCounts: List<BookOccurrenceCount>
+    val bookCounts: List<BookOccurrenceCount>,
+    val apocryphaOccurrences: Int = 0,
+    val apocryphaVerses: Int = 0
 ) {
     val booksCount: Int get() = bookCounts.size
 }

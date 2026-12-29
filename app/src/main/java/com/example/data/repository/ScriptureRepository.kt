@@ -13,6 +13,8 @@ import com.example.data.corpus.OtPoetryAndMajorProphets
 import com.example.data.local.BibleWordCounter
 import com.example.data.local.FullBibleStore
 import com.example.data.local.FullSearchResult
+import com.example.data.local.ParallelReference
+import com.example.data.local.ParentheticalNote
 import com.example.data.local.ReaderPreferences
 import com.example.data.local.ReaderSettings
 import com.example.data.local.VerseMarkerDao
@@ -23,12 +25,20 @@ import com.example.data.model.BookOccurrenceCount
 import com.example.data.model.CanonSection
 import com.example.data.model.DisplayMode
 import com.example.data.model.HighlightColor
+import com.example.data.model.KetivQereVerseRef
+import com.example.data.model.MasoreticBookSummary
+import com.example.data.model.MasoreticDisplayMode
+import com.example.data.model.MasoreticVerseData
 import com.example.data.model.Passage
+import com.example.data.model.PronunciationViewMode
+import com.example.data.model.RemoteTranslationSummary
 import com.example.data.model.SearchHit
+import com.example.data.model.SearchLanguageScope
 import com.example.data.model.Testament
 import com.example.data.model.Verse
 import com.example.data.model.WordCountSummary
 import com.example.data.model.WordMatchMode
+import com.example.data.remote.BibleTranslationsService
 import com.example.ui.theme.ReaderThemeMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -37,7 +47,8 @@ import java.text.Normalizer
 class ScriptureRepository(
     private val markerDao: VerseMarkerDao,
     private val preferences: ReaderPreferences,
-    private val fullBibleStore: FullBibleStore
+    private val fullBibleStore: FullBibleStore,
+    private val translationsService: BibleTranslationsService? = null
 ) {
     private val legacyCanonMetadata: Map<String, Pair<Int, CanonSection>> = mapOf(
         "gen_1" to (1 to CanonSection.PENTATEUCH),
@@ -173,11 +184,75 @@ class ScriptureRepository(
     suspend fun fetchStrongDefinition(strongCode: String): String? =
         fullBibleStore.fetchOnlineStrongDefinition(strongCode)
 
+    suspend fun loadMasoreticChapter(bookOrder: Int, chapter: Int): Map<Int, MasoreticVerseData> =
+        fullBibleStore.loadMasoreticChapter(bookOrder, chapter)
+
+    suspend fun loadMasoreticPreview(bookOrder: Int, chapter: Int, verseNumber: Int): MasoreticVerseData? =
+        fullBibleStore.loadMasoreticPreview(bookOrder, chapter, verseNumber)
+
+    suspend fun loadMasoreticBookSummaries(): List<MasoreticBookSummary> =
+        fullBibleStore.loadMasoreticBookSummaries()
+
+    suspend fun loadKetivQereVerses(bookOrder: Int? = null, limit: Int = 120): List<KetivQereVerseRef> =
+        fullBibleStore.loadKetivQereVerses(bookOrder, limit)
+
+    suspend fun loadPtTranslationChapter(
+        translationId: String,
+        bookOrder: Int,
+        chapter: Int
+    ): Map<Int, String> = fullBibleStore.loadPtTranslationChapter(translationId, bookOrder, chapter)
+
+    suspend fun loadPtTranslationsForVerse(
+        bookOrder: Int,
+        chapter: Int,
+        verseNumber: Int
+    ): Map<String, String> = fullBibleStore.loadPtTranslationsForVerse(bookOrder, chapter, verseNumber)
+
+    suspend fun getPtTranslationVerseCounts(): Map<String, Int> =
+        fullBibleStore.getPtTranslationVerseCounts()
+
+    suspend fun loadCrossRefsForChapter(
+        bookOrder: Int,
+        chapter: Int
+    ): Map<Int, List<ParallelReference>> =
+        fullBibleStore.loadCrossRefsForChapter(bookOrder, chapter)
+
+    suspend fun loadParallelVersesWithText(
+        refs: List<ParallelReference>,
+        preferredTranslationId: String = "por_blj"
+    ): List<ParallelReference> =
+        fullBibleStore.loadParallelVersesWithText(refs, preferredTranslationId)
+
+    suspend fun loadParentheticalsForVerse(
+        bookOrder: Int,
+        chapter: Int,
+        verseNumber: Int,
+        activeText: String
+    ): List<ParentheticalNote> =
+        fullBibleStore.loadParentheticalsForVerse(bookOrder, chapter, verseNumber, activeText)
+
+    suspend fun fetchRemoteTranslationChapter(
+        translationId: String,
+        bookOrder: Int,
+        chapter: Int,
+        forceRefresh: Boolean = false
+    ): Result<Map<Int, String>> =
+        translationsService?.fetchChapter(translationId, bookOrder, chapter, forceRefresh)
+            ?: Result.failure(IllegalStateException("Serviço de traduções indisponível."))
+
+    suspend fun getCachedRemoteChapterCounts(): Map<String, Int> =
+        translationsService?.getCachedChaptersCountByTranslation().orEmpty()
+
+    suspend fun fetchRemoteTranslationCatalog(forceRefresh: Boolean = false): Result<List<RemoteTranslationSummary>> =
+        translationsService?.fetchAvailableTranslations(forceRefresh)
+            ?: Result.failure(IllegalStateException("Serviço de traduções indisponível."))
+
     suspend fun searchFullBible(
         query: String,
         matchMode: WordMatchMode = WordMatchMode.EXACT_WORD,
         testamentFilter: Testament? = null,
-        bookOrderFilter: Int? = null
+        bookOrderFilter: Int? = null,
+        languageScope: SearchLanguageScope = SearchLanguageScope.AUTO
     ): FullSearchResult {
         val trimmed = query.trim()
         if (trimmed.length < 2) return FullSearchResult(emptyList(), 0, null)
@@ -187,7 +262,8 @@ class ScriptureRepository(
             testamentFilter = testamentFilter,
             bookOrderFilter = bookOrderFilter,
             curatedByRef = curatedByRef,
-            limit = 150
+            limit = 150,
+            languageScope = languageScope
         )
         if ((dbResult.summary?.totalVerses ?: 0) > 0) return dbResult
 
@@ -203,6 +279,7 @@ class ScriptureRepository(
 
         val otHits = localHits.filter { it.passage.testament == Testament.OLD }
         val ntHits = localHits.filter { it.passage.testament == Testament.NEW }
+        val apocHits = localHits.filter { it.passage.testament == Testament.APOCRYPHA }
         val bookCounts = localHits
             .groupBy { it.passage.bookOrder }
             .mapNotNull { (order, list) ->
@@ -232,7 +309,9 @@ class ScriptureRepository(
             otVerses = otHits.size,
             ntOccurrences = ntHits.sumOf { it.matchCount },
             ntVerses = ntHits.size,
-            bookCounts = bookCounts
+            bookCounts = bookCounts,
+            apocryphaOccurrences = apocHits.sumOf { it.matchCount },
+            apocryphaVerses = apocHits.size
         )
         return FullSearchResult(filteredHits, filteredHits.size, summary)
     }
@@ -330,6 +409,10 @@ class ScriptureRepository(
     suspend fun setVoiceEngineMode(mode: com.example.data.model.VoiceEngineMode) =
         preferences.setVoiceEngineMode(mode)
     suspend fun setSpeechRate(rate: Float) = preferences.setSpeechRate(rate)
+    suspend fun setMasoreticDisplayMode(mode: MasoreticDisplayMode) = preferences.setMasoreticDisplayMode(mode)
+    suspend fun setPronunciationViewMode(mode: PronunciationViewMode) = preferences.setPronunciationViewMode(mode)
+    suspend fun setActiveTranslationId(translationId: String) = preferences.setActiveTranslationId(translationId)
+    suspend fun setComparisonTranslationIds(ids: Set<String>) = preferences.setComparisonTranslationIds(ids)
 
     private fun normalize(input: String): String {
         val decomposed = Normalizer.normalize(input.lowercase(), Normalizer.Form.NFD)

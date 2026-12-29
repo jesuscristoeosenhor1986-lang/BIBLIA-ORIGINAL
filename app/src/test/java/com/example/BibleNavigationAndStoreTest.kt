@@ -32,7 +32,7 @@ class BibleNavigationAndStoreTest {
     val composeTestRule = createComposeRule()
 
     @Test
-    fun `full bible store extracts asset and loads all 66 books from Genesis to Revelation`() = runBlocking {
+    fun `full bible store extracts asset and loads all 152 books including all apocrypha`() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val store = FullBibleStore(context)
         val ready = store.ensureReady()
@@ -42,9 +42,9 @@ class BibleNavigationAndStoreTest {
         )
 
         val total = store.getTotalVersesCount()
-        assertTrue("Expected > 30000 verses, got $total", total > 30000)
+        assertTrue("Expected > 55000 verses, got $total", total > 55000)
 
-        // Verify chapter 1 and final chapter of every single book (1..66) from OT to NT
+        // Verify chapter 1 and final chapter of every single book (1..152) across OT, NT, and Apocrypha
         for (book in BibleCatalog.books) {
             val firstChapter = store.loadChapter(book.order, 1, emptyMap())
             assertNotNull("Missing ${book.namePt} 1", firstChapter)
@@ -61,13 +61,66 @@ class BibleNavigationAndStoreTest {
                 )
             }
         }
+
+        // Spot-check real PT-BR & Greek Swete deuterocanonical text
+        val tobias1 = store.loadChapter(67, 1, emptyMap())!!
+        assertTrue(tobias1.verses.first().ptBrText.contains("Tobias"))
+        assertTrue(tobias1.verses.first().originalText.contains("Τωβε"))
+
+        val macc1 = store.loadChapter(73, 1, emptyMap())!!
+        assertTrue(macc1.verses.first().ptBrText.contains("Alexandre"))
+
+        // Spot-check book 83 (Oração de Manassés) bundled PT-BR + Greek
+        val manasses = store.loadChapter(83, 1, emptyMap())!!
+        assertTrue(
+            "Expected PT-BR 'Senhor' in Oração de Manassés, got: ${manasses.verses.first().ptBrText}",
+            manasses.verses.first().ptBrText.contains("Senhor", ignoreCase = true)
+        )
+        assertTrue(manasses.verses.first().originalText.isNotBlank())
+
+        val ps151 = store.loadChapter(84, 1, emptyMap())!!
+        assertTrue(ps151.verses.first().originalText.contains("ψαλμὸς"))
+
+        // Spot-check 1 Enoque (107 ch), Jubileus (50 ch), Jasar (91 ch)
+        val enoch1 = store.loadChapter(87, 1, emptyMap())!!
+        assertTrue(enoch1.verses.first().originalText.isNotBlank())
+        assertNotNull(store.loadChapter(87, 107, emptyMap()))
+        assertNotNull(store.loadChapter(89, 50, emptyMap()))
+        assertNotNull(store.loadChapter(90, 91, emptyMap()))
+
+        // Spot-check NT Apocrypha & Apostolic Fathers
+        val thomas = store.loadChapter(141, 1, emptyMap())!!
+        assertTrue(thomas.verses.isNotEmpty())
+        val didache16 = store.loadChapter(150, 16, emptyMap())!!
+        assertTrue(didache16.verses.isNotEmpty())
+        val ignatius13 = store.loadChapter(152, 13, emptyMap())!!
+        assertTrue(ignatius13.verses.isNotEmpty())
+
+        // Verify PT-BR translation flag
+        assertTrue(!FullBibleStore.needsPtBrTranslation(67))
+        assertTrue(!FullBibleStore.needsPtBrTranslation(83))
+        assertTrue(FullBibleStore.needsPtBrTranslation(87))
+        assertTrue(FullBibleStore.needsPtBrTranslation(150))
+
+        val searchTobias = store.search("Tobias", emptyMap(), limit = 10)
+        assertTrue("Expected search hits for 'Tobias' in apocrypha", (searchTobias.summary?.apocryphaOccurrences ?: 0) > 0)
     }
 
     @Test
-    fun `books catalog covers all 66 books from Genesis to Revelation`() {
-        assertEquals(66, BibleCatalog.books.size)
+    fun `books catalog covers all 152 books across OT, NT, and Apocrypha`() {
+        assertEquals(152, BibleCatalog.books.size)
+        assertEquals(39, BibleCatalog.otBooksCount)
+        assertEquals(27, BibleCatalog.ntBooksCount)
+        assertEquals(86, BibleCatalog.apocryphaBooksCount)
         assertEquals("Gênesis", BibleCatalog.books.first().namePt)
-        assertEquals("Apocalipse", BibleCatalog.books.last().namePt)
+        assertEquals("Apocalipse", BibleCatalog.getBook(66)?.namePt)
+        assertEquals("Tobias", BibleCatalog.getBook(67)?.namePt)
+        assertEquals("Oração de Manassés", BibleCatalog.getBook(83)?.namePt)
+        assertEquals(107, BibleCatalog.getBook(87)?.chapterCount)
+        assertEquals(50, BibleCatalog.getBook(89)?.chapterCount)
+        assertEquals(91, BibleCatalog.getBook(90)?.chapterCount)
+        assertEquals(16, BibleCatalog.getBook(150)?.chapterCount)
+        assertEquals(13, BibleCatalog.getBook(152)?.chapterCount)
     }
 
     @Test

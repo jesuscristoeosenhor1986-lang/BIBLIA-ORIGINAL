@@ -56,6 +56,10 @@ enum class VerseAnalysisFocus(val label: String, val subtitle: String) {
         label = "Morfologia PhD",
         subtitle = "Parsing termo a termo, crítica textual, sintaxe e hermenêutica exata"
     ),
+    THEOLOGICAL_SCHOOLS(
+        label = "Escolas Teológicas",
+        subtitle = "Exegese comparada: escolas teológicas, escatológicas, acadêmicas e consenso geral"
+    ),
     EXEGESIS(
         label = "Exegese & Original",
         subtitle = "Termos-chave, raízes, morfologia e nuances de tradução"
@@ -308,6 +312,67 @@ class GeminiStudyService {
         createExegesisByClassModel(modelName = FALLBACK_MODEL, level = ThinkingLevel.MINIMAL)
     }
 
+    private val schoolsExegesisSchema = Schema.obj(
+        properties = mapOf(
+            "generalConsensusPt" to Schema.string(description = "Síntese imparcial do consenso histórico-gramatical amplamente aceito pela academia sobre o versículo"),
+            "hermeneuticalNotePt" to Schema.string(description = "Principal questão linguística, contextual ou teológica que origina leituras divergentes entre escolas"),
+            "eschatologicalRelevancePt" to Schema.string(description = "Explicação honesta se o versículo tem relevância escatológica direta, indireta ou mínima"),
+            "perspectives" to Schema.array(
+                description = "Leituras de 7 a 12 escolas realmente pertinentes ao versículo (teológicas, escatológicas, acadêmicas/histórico-literárias e judaicas/2º Templo)",
+                items = Schema.obj(
+                    properties = mapOf(
+                        "schoolName" to Schema.string(description = "Nome claro da escola ou corrente (ex: Reformada / Pactual, Arminiana / Wesleyana, Luterana, Católica Romana, Ortodoxa Oriental, Pentecostal / Carismática, Pré-milenismo Histórico, Pré-milenismo Dispensacionalista, Amilenismo, Pós-milenismo, Preterismo Parcial, Idealismo, Crítica Histórico-Literária, Tradição Judaica / 2º Templo)"),
+                        "category" to Schema.enumeration(
+                            values = listOf("Teológica", "Escatológica", "Acadêmica / Geral", "Judaica / 2º Templo"),
+                            description = "Categoria da escola"
+                        ),
+                        "stanceSummaryPt" to Schema.string(description = "Resumo objetivo e fiel (2 a 3 frases) de como esta escola interpreta o versículo"),
+                        "textualBasisPt" to Schema.string(description = "Argumento exegético e base textual/contextual que sustenta esta leitura"),
+                        "keyRepresentativesPt" to Schema.string(description = "Teólogos, comentaristas ou tradições clássicas associadas (nunca invente citações literais; cite apenas nomes amplamente consolidados ou string vazia)"),
+                        "critiqueOrTensionPt" to Schema.string(description = "Principal objeção ou tensão levantada por outras escolas em relação a esta interpretação")
+                    )
+                )
+            ),
+            "convergenceSummaryPt" to Schema.string(description = "Síntese comparativa neutra apontando convergências essenciais e divergências legítimas sem viés denominacional")
+        )
+    )
+
+    private fun createSchoolsExegesisModel(modelName: String, level: ThinkingLevel): GenerativeModel =
+        Firebase.ai.generativeModel(
+            modelName = modelName,
+            systemInstruction = content {
+                text(
+                    """
+                    Você é um historiador da interpretação bíblica e teólogo comparativista sênior (nível PhD), rigorosamente imparcial e respeitoso a todas as tradições cristãs, judaicas e acadêmicas.
+                    Sua missão é apresentar a EXEGESE COMPARADA de um versículo sob o ponto de vista das principais escolas teológicas, escatológicas, histórico-literárias/críticas e tradições judaicas pertinentes — sempre ancorado no texto original (hebraico/aramaico ou grego).
+                    Regras obrigatórias:
+                    - Escreva 100% em Português do Brasil com linguagem clara, acadêmica e acessível.
+                    - Nunca favoreça ou caricature nenhuma escola: apresente cada posição com sua melhor argumentação ("steel-man") e suas tensões reais apontadas pelas demais.
+                    - Cubra escolas teológicas relevantes (ex.: Reformada/Pactual, Arminiana/Wesleyana, Luterana, Católica Romana, Ortodoxa Oriental, Pentecostal/Carismática, Dispensacionalista) conforme pertinência ao versículo.
+                    - Cubra escolas escatológicas (ex.: Pré-milenismo Histórico, Pré-milenismo Dispensacionalista, Amilenismo, Pós-milenismo, Preterismo Parcial, Idealismo) de forma proporcional à relevância escatológica do texto. Se o versículo não for diretamente escatológico, declare isso claramente em eschatologicalRelevancePt e mostre apenas leituras escatológicas realmente pertinentes ou gerais.
+                    - Inclua ao menos uma leitura acadêmica/geral (ex.: Crítica Histórico-Literária / Teologia Bíblica Redentivo-Histórica) e, quando pertinente, tradição judaica (ex.: exegese rabínica/Targum no AT; 2º Templo / Nova Perspectiva no NT).
+                    - Nunca invente livros, citações diretas ou variantes textuais.
+                    """.trimIndent()
+                )
+            },
+            generationConfig = generationConfig {
+                responseMimeType = "application/json"
+                responseSchema = schoolsExegesisSchema
+                maxOutputTokens = 8192
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = level
+                }
+            }
+        )
+
+    private val primarySchoolsExegesisModel by lazy {
+        createSchoolsExegesisModel(modelName = PRIMARY_MODEL, level = ThinkingLevel.LOW)
+    }
+
+    private val fallbackSchoolsExegesisModel by lazy {
+        createSchoolsExegesisModel(modelName = FALLBACK_MODEL, level = ThinkingLevel.MINIMAL)
+    }
+
     private fun isTransientAiFailure(e: Exception): Boolean {
         if (e is RequestTimeoutException || e is QuotaExceededException) {
             return true
@@ -354,10 +419,10 @@ class GeminiStudyService {
         onAccumulatedText: (String) -> Unit
     ): String {
         val isOldTestament = passage.testament == Testament.OLD
-        val originalLanguage = if (isOldTestament) {
-            "Hebraico/Aramaico Bíblico (Antigo Testamento)"
-        } else {
-            "Grego Koinê (Novo Testamento)"
+        val originalLanguage = when (passage.testament) {
+            Testament.OLD -> "Hebraico/Aramaico Bíblico (Antigo Testamento)"
+            Testament.NEW -> "Grego Koinê (Novo Testamento)"
+            Testament.APOCRYPHA -> "Grego da Septuaginta / Literatura do 2º Templo (Apócrifo / Deuterocanônico)"
         }
 
         val maxWordsToInclude = if (focus == VerseAnalysisFocus.PHD_MORPHOLOGY) 60 else 16
@@ -372,6 +437,7 @@ class GeminiStudyService {
 
         val focusInstruction = when (focus) {
             VerseAnalysisFocus.BY_WORD_CLASS,
+            VerseAnalysisFocus.THEOLOGICAL_SCHOOLS,
             VerseAnalysisFocus.PHD_MORPHOLOGY -> if (isOldTestament) {
                 """
                 Execute uma ANÁLISE GRAMATICAL, MORFOLÓGICA, TEXTUAL, HERMENÊUTICA E TEOLÓGICA EM NÍVEL PhD (Hebraico/Aramaico Bíblico), rigorosa e fiel ao texto:
@@ -600,10 +666,10 @@ class GeminiStudyService {
         testament: Testament,
         rawReferenceEn: String?
     ): LexiconEntryPtBr {
-        val languageName = if (testament == Testament.OLD) {
-            "Hebraico/Aramaico Bíblico (BDB / Strong)"
-        } else {
-            "Grego Koinê (Thayer / Strong)"
+        val languageName = when (testament) {
+            Testament.OLD -> "Hebraico/Aramaico Bíblico (BDB / Strong)"
+            Testament.NEW -> "Grego Koinê (Thayer / Strong)"
+            Testament.APOCRYPHA -> "Grego da Septuaginta / LXX (LSJ / Muraoka)"
         }
         val prompt = buildString {
             appendLine("Forneça a ficha lexical completa em Português do Brasil para o termo bíblico abaixo.")
@@ -673,10 +739,10 @@ class GeminiStudyService {
         verse: Verse
     ): StructuredExegesis {
         val isOldTestament = passage.testament == Testament.OLD
-        val languageName = if (isOldTestament) {
-            "Hebraico/Aramaico Bíblico (Antigo Testamento)"
-        } else {
-            "Grego Koinê (Novo Testamento)"
+        val languageName = when (passage.testament) {
+            Testament.OLD -> "Hebraico/Aramaico Bíblico (Antigo Testamento)"
+            Testament.NEW -> "Grego Koinê (Novo Testamento)"
+            Testament.APOCRYPHA -> "Grego da Septuaginta / 2º Templo (Apócrifo / Deuterocanônico)"
         }
         val wordsDump = verse.words
             .filter { it.original.isNotBlank() || it.strongCode.isNotBlank() }
@@ -777,4 +843,211 @@ class GeminiStudyService {
             groups = parsedGroups
         )
     }
+
+    suspend fun analyzeExegesisBySchools(
+        passage: Passage,
+        verse: Verse
+    ): SchoolsExegesis {
+        val isOldTestament = passage.testament == Testament.OLD
+        val languageName = when (passage.testament) {
+            Testament.OLD -> "Hebraico/Aramaico Bíblico (Antigo Testamento)"
+            Testament.NEW -> "Grego Koinê (Novo Testamento)"
+            Testament.APOCRYPHA -> "Grego da Septuaginta / 2º Templo (Apócrifo / Deuterocanônico)"
+        }
+        val wordsDump = verse.words
+            .filter { it.original.isNotBlank() || it.strongCode.isNotBlank() }
+            .take(24)
+            .joinToString("; ") { w ->
+                val code = if (w.strongCode.isNotBlank()) " (${w.strongCode})" else ""
+                "${w.original} [${w.transliteration}$code]: ${w.ptGloss}"
+            }
+
+        val prompt = buildString {
+            appendLine("Faça uma exegese comparada e imparcial deste versículo sob o ponto de vista das principais ESCOLAS TEOLÓGICAS, ESCATOLÓGICAS, ACADÊMICAS/GERAIS e JUDAICAS.")
+            appendLine("Referência: ${passage.bookNamePt} ${passage.chapter}:${verse.number}")
+            appendLine("Seção canônica: ${passage.section.label}")
+            appendLine("Idioma original: $languageName")
+            if (verse.originalText.isNotBlank()) {
+                appendLine("Texto original: ${verse.originalText}")
+            }
+            if (verse.transliteration.isNotBlank()) {
+                appendLine("Transliteração: ${verse.transliteration}")
+            }
+            appendLine("Texto em Português (BR): ${verse.ptBrText}")
+            if (wordsDump.isNotBlank()) {
+                appendLine("Termos principais do versículo: $wordsDump")
+            }
+            appendLine()
+            appendLine("Inclua de 7 a 12 perspectivas realmente relevantes ao versículo, equilibrando as categorias \"Teológica\", \"Escatológica\", \"Acadêmica / Geral\" e \"Judaica / 2º Templo\" (quando pertinente). Se o versículo não tratar diretamente de escatologia, explique com transparência em eschatologicalRelevancePt e inclua ao menos 1–2 notas escatológicas indiretas ou histórico-redentivas.")
+        }
+
+        val jsonString = runWithFallback(
+            primary = primarySchoolsExegesisModel,
+            fallback = fallbackSchoolsExegesisModel,
+            primaryTimeoutMs = PHD_PRIMARY_TIMEOUT_MS,
+            fallbackTimeoutMs = PHD_FALLBACK_TIMEOUT_MS
+        ) { model ->
+            val buffer = StringBuilder()
+            model.generateContentStream(prompt).collect { chunk ->
+                buffer.append(chunk.text.orEmpty())
+            }
+            buffer.toString()
+        }
+
+        if (jsonString.isBlank()) {
+            throw IllegalStateException("Resposta vazia ao gerar exegese por escolas teológicas e escatológicas.")
+        }
+
+        val json = JSONObject(jsonString)
+        val arr = json.optJSONArray("perspectives")
+        val perspectives = mutableListOf<SchoolPerspective>()
+        if (arr != null) {
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val name = obj.optString("schoolName", "").trim()
+                val stance = obj.optString("stanceSummaryPt", "").trim()
+                if (name.isEmpty() || stance.isEmpty()) continue
+                perspectives.add(
+                    SchoolPerspective(
+                        schoolName = name,
+                        category = obj.optString("category", "Teológica").trim().ifBlank { "Teológica" },
+                        stanceSummaryPt = stance,
+                        textualBasisPt = obj.optString("textualBasisPt", "").trim(),
+                        keyRepresentativesPt = obj.optString("keyRepresentativesPt", "").trim(),
+                        critiqueOrTensionPt = obj.optString("critiqueOrTensionPt", "").trim()
+                    )
+                )
+            }
+        }
+
+        if (perspectives.isEmpty()) {
+            throw IllegalStateException("Não foi possível comparar as escolas teológicas para este versículo. Tente novamente.")
+        }
+
+        return SchoolsExegesis(
+            reference = "${passage.bookNamePt} ${passage.chapter}:${verse.number}",
+            generalConsensusPt = json.optString("generalConsensusPt", "").trim(),
+            hermeneuticalNotePt = json.optString("hermeneuticalNotePt", "").trim(),
+            eschatologicalRelevancePt = json.optString("eschatologicalRelevancePt", "").trim(),
+            perspectives = perspectives,
+            convergenceSummaryPt = json.optString("convergenceSummaryPt", "").trim()
+        )
+    }
+
+    private val chapterTranslationSchema = Schema.obj(
+        properties = mapOf(
+            "verses" to Schema.array(
+                description = "Lista de versículos traduzidos exatamente na mesma ordem e numeração do lote enviado",
+                items = Schema.obj(
+                    properties = mapOf(
+                        "number" to Schema.integer(description = "Número exato do versículo"),
+                        "ptBr" to Schema.string(description = "Tradução fiel, reverente e natural em Português do Brasil")
+                    )
+                )
+            )
+        )
+    )
+
+    private fun createTranslationModel(modelName: String, level: ThinkingLevel): GenerativeModel =
+        Firebase.ai.generativeModel(
+            modelName = modelName,
+            systemInstruction = content {
+                text(
+                    """
+                    Você é um tradutor bíblico e erudito em literatura judaica do Segundo Templo, Septuaginta (grego) e cristianismo primitivo.
+                    Traduza fielmente cada versículo fornecido para Português do Brasil (PT-BR) claro, natural e reverente, no estilo clássico das traduções bíblicas em português.
+                    Regras obrigatórias:
+                    - Mantenha a numeração EXATA de cada versículo enviado.
+                    - Não omita, não resuma e não adicione comentários, notas ou explicações.
+                    - Se houver texto em grego original sem inglês, traduza diretamente do grego antigo.
+                    - Padronize nomes próprios bíblicos em português (ex.: Enoque, Abraão, Isaque, Jacó, Moisés, Davi, Salomão, Baruque, Judá, Jerusalém, Senhor).
+                    """.trimIndent()
+                )
+            },
+            generationConfig = generationConfig {
+                responseMimeType = "application/json"
+                responseSchema = chapterTranslationSchema
+                maxOutputTokens = 8192
+                thinkingConfig = thinkingConfig {
+                    thinkingLevel = level
+                }
+            }
+        )
+
+    private val fastTranslationModel by lazy {
+        createTranslationModel(modelName = FALLBACK_MODEL, level = ThinkingLevel.MINIMAL)
+    }
+
+    private val accurateTranslationModel by lazy {
+        createTranslationModel(modelName = PRIMARY_MODEL, level = ThinkingLevel.LOW)
+    }
+
+    suspend fun translateChapterToPtBr(
+        passage: Passage,
+        existing: Map<Int, String> = emptyMap(),
+        onProgress: (translated: Int, total: Int, partialMap: Map<Int, String>) -> Unit = { _, _, _ -> }
+    ): Map<Int, String> {
+        val result = existing.toMutableMap()
+        val pending = passage.verses.filter { v ->
+            !result.containsKey(v.number) && (
+                (v.ptBrText.isNotBlank() && !v.ptBrText.startsWith("(Texto original grego")) ||
+                    v.originalText.isNotBlank()
+                )
+        }
+        val total = passage.verses.size
+        if (pending.isEmpty()) {
+            onProgress(result.size, total, result.toMap())
+            return result.toMap()
+        }
+
+        val chunkSize = 20
+        val chunks = pending.chunked(chunkSize)
+        for (chunk in chunks) {
+            currentCoroutineContext().ensureActive()
+            val prompt = buildString {
+                appendLine("Livro: ${passage.bookNamePt} — Capítulo ${passage.chapter} (${passage.section.label})")
+                appendLine("Traduza TODOS os ${chunk.size} versículos abaixo para Português do Brasil (PT-BR):")
+                appendLine()
+                chunk.forEach { v ->
+                    val sourceText = if (v.ptBrText.isNotBlank() &&
+                        v.ptBrText != "—" &&
+                        !v.ptBrText.startsWith("(Texto original grego")
+                    ) {
+                        v.ptBrText
+                    } else {
+                        v.originalText
+                    }
+                    appendLine("[${v.number}] $sourceText")
+                }
+            }
+            val jsonString = runWithFallback(
+                primary = fastTranslationModel,
+                fallback = accurateTranslationModel,
+                primaryTimeoutMs = 30_000L,
+                fallbackTimeoutMs = 45_000L
+            ) { model ->
+                val buffer = StringBuilder()
+                model.generateContentStream(prompt).collect { c ->
+                    buffer.append(c.text.orEmpty())
+                }
+                buffer.toString()
+            }
+            if (jsonString.isNotBlank()) {
+                val arr = JSONObject(jsonString).optJSONArray("verses")
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        val num = obj.optInt("number", -1)
+                        val pt = obj.optString("ptBr", "").trim()
+                        if (num > 0 && pt.isNotEmpty()) {
+                            result[num] = pt
+                        }
+                    }
+                }
+            }
+            onProgress(result.size.coerceAtMost(total), total, result.toMap())
+        }
+        return result.toMap()
+    }
 }
+

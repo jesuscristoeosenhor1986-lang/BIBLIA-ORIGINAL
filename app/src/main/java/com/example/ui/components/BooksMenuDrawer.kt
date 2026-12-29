@@ -126,7 +126,7 @@ fun BooksMenuDrawerSheet(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "MENU DE LIVROS · 66",
+                        text = "MENU DE LIVROS · ${allBooks.size}",
                         style = MaterialTheme.typography.labelSmall.copy(
                             letterSpacing = 1.2.sp,
                             fontWeight = FontWeight.SemiBold
@@ -197,7 +197,7 @@ fun BooksMenuDrawerSheet(
                 FilterChip(
                     selected = testamentFilter == null,
                     onClick = { testamentFilter = null },
-                    label = { Text("Todos (66)") },
+                    label = { Text("Todos (${allBooks.size})") },
                     modifier = Modifier
                         .heightIn(min = 48.dp)
                         .testTag("drawer_filter_all")
@@ -205,7 +205,7 @@ fun BooksMenuDrawerSheet(
                 FilterChip(
                     selected = testamentFilter == Testament.OLD,
                     onClick = { testamentFilter = Testament.OLD },
-                    label = { Text("AT (39)") },
+                    label = { Text("AT (${allBooks.count { it.testament == Testament.OLD }})") },
                     modifier = Modifier
                         .heightIn(min = 48.dp)
                         .testTag("drawer_filter_ot")
@@ -213,10 +213,18 @@ fun BooksMenuDrawerSheet(
                 FilterChip(
                     selected = testamentFilter == Testament.NEW,
                     onClick = { testamentFilter = Testament.NEW },
-                    label = { Text("NT (27)") },
+                    label = { Text("NT (${allBooks.count { it.testament == Testament.NEW }})") },
                     modifier = Modifier
                         .heightIn(min = 48.dp)
                         .testTag("drawer_filter_nt")
+                )
+                FilterChip(
+                    selected = testamentFilter == Testament.APOCRYPHA,
+                    onClick = { testamentFilter = Testament.APOCRYPHA },
+                    label = { Text("Apócrifos (${allBooks.count { it.testament == Testament.APOCRYPHA }})") },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("drawer_filter_apocrypha")
                 )
             }
 

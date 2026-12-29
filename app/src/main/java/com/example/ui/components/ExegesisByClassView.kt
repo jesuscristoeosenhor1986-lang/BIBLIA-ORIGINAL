@@ -46,6 +46,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -60,6 +61,7 @@ import com.example.data.remote.MorphologicalWordAnalysis
 import com.example.data.remote.StructuredExegesis
 import com.example.data.remote.WordClassGroup
 import com.example.ui.theme.EditorialSerifFamily
+import com.example.ui.components.TransliterationLine
 import com.example.ui.theme.GreekScriptFamily
 import com.example.ui.theme.HebrewScriptFamily
 
@@ -98,40 +100,34 @@ fun ExegesisByClassView(
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(IntrinsicSize.Min)
+                        .drawBehind {
+                            drawRect(
+                                color = accentColor,
+                                size = androidx.compose.ui.geometry.Size(4.dp.toPx(), size.height)
+                            )
+                        }
+                        .padding(start = 18.dp, end = 14.dp, top = 12.dp, bottom = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .width(4.dp)
-                            .fillMaxHeight()
-                            .background(accentColor)
+                    Text(
+                        text = "TRADUÇÃO LITERAL BASEADA NO ORIGINAL",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            letterSpacing = 0.8.sp,
+                            fontWeight = FontWeight.SemiBold
+                        ),
+                        color = accentColor
                     )
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(
-                            text = "TRADUÇÃO LITERAL BASEADA NO ORIGINAL",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                letterSpacing = 0.8.sp,
-                                fontWeight = FontWeight.SemiBold
-                            ),
-                            color = accentColor
-                        )
-                        Text(
-                            text = exegesis.literalTranslationPt,
-                            fontFamily = EditorialSerifFamily,
-                            fontStyle = FontStyle.Italic,
-                            fontSize = 15.5.sp,
-                            lineHeight = 23.sp,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
+                    Text(
+                        text = exegesis.literalTranslationPt,
+                        fontFamily = EditorialSerifFamily,
+                        fontStyle = FontStyle.Italic,
+                        fontSize = 15.5.sp,
+                        lineHeight = 23.sp,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
                 }
             }
         }
@@ -457,12 +453,11 @@ private fun WordClassItemRow(
                     }
                 }
                 if (word.transliteration.isNotBlank()) {
-                    Text(
+                    TransliterationLine(
                         text = word.transliteration,
-                        fontFamily = GreekScriptFamily,
-                        fontStyle = FontStyle.Italic,
-                        fontSize = 13.5.sp,
-                        color = classAccent
+                        color = classAccent,
+                        fontSize = 14.sp,
+                        lineHeight = 20.sp
                     )
                 }
             }

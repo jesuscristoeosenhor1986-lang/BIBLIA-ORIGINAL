@@ -63,9 +63,12 @@ fun WordCountSummaryCard(
 ) {
     val otColor = testamentAccentColor(Testament.OLD)
     val ntColor = testamentAccentColor(Testament.NEW)
+    val apocColor = testamentAccentColor(Testament.APOCRYPHA)
     val totalOcc = summary.totalOccurrences
+    val hasApoc = summary.apocryphaOccurrences > 0
     val otPercent = if (totalOcc > 0) ((summary.otOccurrences * 100f) / totalOcc).roundToInt() else 0
-    val ntPercent = if (totalOcc > 0) (100 - otPercent) else 0
+    val apocPercent = if (totalOcc > 0 && hasApoc) ((summary.apocryphaOccurrences * 100f) / totalOcc).roundToInt() else 0
+    val ntPercent = if (totalOcc > 0) (100 - otPercent - apocPercent).coerceAtLeast(0) else 0
     val topBooks = summary.bookCounts.take(5)
     val maxBookOcc = summary.bookCounts.maxOfOrNull { it.occurrences }?.coerceAtLeast(1) ?: 1
 
@@ -205,6 +208,14 @@ fun WordCountSummaryCard(
                                 .background(ntColor)
                         )
                     }
+                    if (summary.apocryphaOccurrences > 0) {
+                        Box(
+                            modifier = Modifier
+                                .weight(summary.apocryphaOccurrences.toFloat())
+                                .fillMaxHeight()
+                                .background(apocColor)
+                        )
+                    }
                 }
 
                 Row(
@@ -224,8 +235,18 @@ fun WordCountSummaryCard(
                         verses = summary.ntVerses,
                         percent = ntPercent,
                         dotColor = ntColor,
-                        alignEnd = true
+                        alignEnd = !hasApoc
                     )
+                    if (hasApoc) {
+                        TestamentSplitLegend(
+                            label = "AP",
+                            occurrences = summary.apocryphaOccurrences,
+                            verses = summary.apocryphaVerses,
+                            percent = apocPercent,
+                            dotColor = apocColor,
+                            alignEnd = true
+                        )
+                    }
                 }
             }
 

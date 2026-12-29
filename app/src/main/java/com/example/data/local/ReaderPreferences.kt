@@ -7,11 +7,14 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.data.model.DisplayMode
 import com.example.data.model.GreekPronunciationStyle
 import com.example.data.model.HebrewPronunciationStyle
+import com.example.data.model.MasoreticDisplayMode
 import com.example.data.model.PronunciationTextMode
+import com.example.data.model.PronunciationViewMode
 import com.example.data.model.VoiceEngineMode
 import com.example.ui.theme.ReaderThemeMode
 import kotlinx.coroutines.flow.Flow
@@ -30,7 +33,11 @@ data class ReaderSettings(
     val greekPronunciation: GreekPronunciationStyle = GreekPronunciationStyle.ERASMIAN,
     val pronunciationTextMode: PronunciationTextMode = PronunciationTextMode.BOTH,
     val voiceEngineMode: VoiceEngineMode = VoiceEngineMode.HYBRID,
-    val speechRate: Float = 1.0f
+    val speechRate: Float = 1.0f,
+    val masoreticDisplayMode: MasoreticDisplayMode = MasoreticDisplayMode.FULL_CANTILLATION,
+    val pronunciationViewMode: PronunciationViewMode = PronunciationViewMode.SEPHARDIC,
+    val activeTranslationId: String = "por_blj",
+    val comparisonTranslationIds: Set<String> = setOf("por_bsl", "por_onbv", "por_matos", "por_blt", "por_tft")
 )
 
 class ReaderPreferences(private val context: Context) {
@@ -46,6 +53,10 @@ class ReaderPreferences(private val context: Context) {
         val PRONUNCIATION_TEXT_MODE = stringPreferencesKey("pronunciation_text_mode")
         val VOICE_ENGINE_MODE = stringPreferencesKey("voice_engine_mode")
         val SPEECH_RATE = floatPreferencesKey("speech_rate")
+        val MASORETIC_DISPLAY_MODE = stringPreferencesKey("masoretic_display_mode")
+        val PRONUNCIATION_VIEW_MODE = stringPreferencesKey("pronunciation_view_mode")
+        val ACTIVE_TRANSLATION_ID = stringPreferencesKey("active_translation_id")
+        val COMPARISON_TRANSLATION_IDS = stringSetPreferencesKey("comparison_translation_ids")
     }
 
     val settings: Flow<ReaderSettings> = context.readerDataStore.data.map { prefs ->
@@ -72,7 +83,16 @@ class ReaderPreferences(private val context: Context) {
             voiceEngineMode = prefs[Keys.VOICE_ENGINE_MODE]
                 ?.let { name -> VoiceEngineMode.entries.firstOrNull { it.name == name } }
                 ?: VoiceEngineMode.HYBRID,
-            speechRate = (prefs[Keys.SPEECH_RATE] ?: 1.0f).coerceIn(0.6f, 1.5f)
+            speechRate = (prefs[Keys.SPEECH_RATE] ?: 1.0f).coerceIn(0.6f, 1.5f),
+            masoreticDisplayMode = prefs[Keys.MASORETIC_DISPLAY_MODE]
+                ?.let { name -> MasoreticDisplayMode.entries.firstOrNull { it.name == name } }
+                ?: MasoreticDisplayMode.FULL_CANTILLATION,
+            pronunciationViewMode = prefs[Keys.PRONUNCIATION_VIEW_MODE]
+                ?.let { name -> PronunciationViewMode.entries.firstOrNull { it.name == name } }
+                ?: PronunciationViewMode.SEPHARDIC,
+            activeTranslationId = prefs[Keys.ACTIVE_TRANSLATION_ID] ?: "por_blj",
+            comparisonTranslationIds = prefs[Keys.COMPARISON_TRANSLATION_IDS]
+                ?: setOf("por_bsl", "por_onbv", "por_matos", "por_blt", "por_tft")
         )
     }
 
@@ -118,5 +138,21 @@ class ReaderPreferences(private val context: Context) {
 
     suspend fun setSpeechRate(rate: Float) {
         context.readerDataStore.edit { it[Keys.SPEECH_RATE] = rate.coerceIn(0.6f, 1.5f) }
+    }
+
+    suspend fun setMasoreticDisplayMode(mode: MasoreticDisplayMode) {
+        context.readerDataStore.edit { it[Keys.MASORETIC_DISPLAY_MODE] = mode.name }
+    }
+
+    suspend fun setPronunciationViewMode(mode: PronunciationViewMode) {
+        context.readerDataStore.edit { it[Keys.PRONUNCIATION_VIEW_MODE] = mode.name }
+    }
+
+    suspend fun setActiveTranslationId(translationId: String) {
+        context.readerDataStore.edit { it[Keys.ACTIVE_TRANSLATION_ID] = translationId }
+    }
+
+    suspend fun setComparisonTranslationIds(ids: Set<String>) {
+        context.readerDataStore.edit { it[Keys.COMPARISON_TRANSLATION_IDS] = ids }
     }
 }

@@ -55,6 +55,7 @@ import com.example.data.remote.VerseAnalysisFocus
 import com.example.ui.VerseAnalysisUiState
 import com.example.ui.components.AiFormattedText
 import com.example.ui.components.ExegesisByClassView
+import com.example.ui.components.SchoolsExegesisView
 import com.example.ui.components.TestamentBadge
 import com.example.ui.components.testamentAccentColor
 import com.example.ui.theme.EditorialSerifFamily
@@ -115,6 +116,7 @@ fun VerseAiAnalysisSheet(
                     is VerseAnalysisUiState.Success -> analysisState.text
                     is VerseAnalysisUiState.Streaming -> analysisState.text
                     is VerseAnalysisUiState.StructuredExegesisSuccess -> analysisState.exegesis.toShareableText()
+                    is VerseAnalysisUiState.StructuredSchoolsSuccess -> analysisState.exegesis.toShareableText()
                     else -> null
                 }
                 if (!copyableText.isNullOrBlank()) {
@@ -147,10 +149,10 @@ fun VerseAiAnalysisSheet(
             ) {
                 VerseAnalysisFocus.entries.forEach { focus ->
                     val chipLabel = if (focus == VerseAnalysisFocus.CULTURAL_HISTORICAL) {
-                        if (passage.testament == Testament.OLD) {
-                            "Cultura Judaica"
-                        } else {
-                            "Judaica · Grega · Romana"
+                        when (passage.testament) {
+                            Testament.OLD -> "Cultura Judaica"
+                            Testament.NEW -> "Judaica · Grega · Romana"
+                            Testament.APOCRYPHA -> "2º Templo · LXX"
                         }
                     } else {
                         focus.label
@@ -171,7 +173,10 @@ fun VerseAiAnalysisSheet(
                 }
             }
 
-            if (selectedFocus == VerseAnalysisFocus.PHD_MORPHOLOGY || selectedFocus == VerseAnalysisFocus.BY_WORD_CLASS) {
+            if (selectedFocus == VerseAnalysisFocus.PHD_MORPHOLOGY ||
+                selectedFocus == VerseAnalysisFocus.BY_WORD_CLASS ||
+                selectedFocus == VerseAnalysisFocus.THEOLOGICAL_SCHOOLS
+            ) {
                 Spacer(modifier = Modifier.height(6.dp))
                 Surface(
                     color = accent.copy(alpha = 0.09f),
@@ -182,12 +187,17 @@ fun VerseAiAnalysisSheet(
                         .testTag("phd_methodology_banner")
                 ) {
                     Text(
-                        text = if (selectedFocus == VerseAnalysisFocus.BY_WORD_CLASS) {
-                            "Organização: Verbos · Substantivos · Adjetivos · Pronomes · Preposições/Conjunções · Partículas → Intenção do Autor"
-                        } else if (passage.testament == Testament.OLD) {
-                            "Aparato AT: BHS/BHQ · GKC · Waltke-O'Connor (IBHS) · HALOT · BDB — método histórico-gramatical"
-                        } else {
-                            "Aparato NT: NA28/UBS5 · BDF · Wallace (GGBB) · BDAG · Louw-Nida — método histórico-gramatical"
+                        text = when {
+                            selectedFocus == VerseAnalysisFocus.THEOLOGICAL_SCHOOLS ->
+                                "Visão comparativa neutra: Consenso · Escolas Teológicas · Escolas Escatológicas · Acadêmica/Geral · Judaica/2º Templo"
+                            selectedFocus == VerseAnalysisFocus.BY_WORD_CLASS ->
+                                "Organização: Verbos · Substantivos · Adjetivos · Pronomes · Preposições/Conjunções · Partículas → Intenção do Autor"
+                            passage.testament == Testament.OLD ->
+                                "Aparato AT: BHS/BHQ · GKC · Waltke-O'Connor (IBHS) · HALOT · BDB — método histórico-gramatical"
+                            passage.testament == Testament.APOCRYPHA ->
+                                "Aparato LXX / 2º Templo: Swete/Rahlfs · Muraoka · LSJ · NETS — método histórico-gramatical"
+                            else ->
+                                "Aparato NT: NA28/UBS5 · BDF · Wallace (GGBB) · BDAG · Louw-Nida — método histórico-gramatical"
                         },
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
                         color = accent,
@@ -239,12 +249,11 @@ fun VerseAiAnalysisSheet(
                             }
                         }
                         if (verse.transliteration.isNotBlank()) {
-                            Text(
+                            com.example.ui.components.TransliterationLine(
                                 text = verse.transliteration,
-                                fontFamily = GreekScriptFamily,
-                                fontStyle = FontStyle.Italic,
-                                fontSize = 13.5.sp,
-                                color = accent
+                                color = accent,
+                                fontSize = 14.sp,
+                                lineHeight = 20.sp
                             )
                         }
                         Text(
@@ -282,6 +291,8 @@ fun VerseAiAnalysisSheet(
                             val focusSubtitle = when (selectedFocus) {
                                 VerseAnalysisFocus.BY_WORD_CLASS ->
                                     "Separando cada palavra por classe gramatical e conectando à intenção do autor…"
+                                VerseAnalysisFocus.THEOLOGICAL_SCHOOLS ->
+                                    "Comparando escolas teológicas, escatológicas, acadêmicas e tradição judaica com imparcialidade…"
                                 VerseAnalysisFocus.PHD_MORPHOLOGY -> if (passage.testament == Testament.OLD) {
                                     "Crítica textual (BHS/LXX/DSS), parsing de binyanim/conjugações, sintaxe e teologia"
                                 } else {
@@ -327,6 +338,14 @@ fun VerseAiAnalysisSheet(
                         ExegesisByClassView(
                             exegesis = analysisState.exegesis,
                             testament = passage.testament,
+                            accentColor = accent,
+                            modifier = Modifier.testTag("ai_verse_analysis_content")
+                        )
+                    }
+
+                    is VerseAnalysisUiState.StructuredSchoolsSuccess -> {
+                        SchoolsExegesisView(
+                            exegesis = analysisState.exegesis,
                             accentColor = accent,
                             modifier = Modifier.testTag("ai_verse_analysis_content")
                         )

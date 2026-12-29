@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -22,11 +23,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.outlined.AccountBalance
+import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.School
+import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -50,12 +53,16 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.data.model.BibleCatalog
 import com.example.data.model.Passage
 import com.example.data.model.Testament
 import com.example.data.model.Verse
 import com.example.ui.components.TestamentBadge
 import com.example.ui.components.testamentAccentColor
+import com.example.ui.components.testamentContainerColor
+import com.example.ui.components.testamentOnContainerColor
 import com.example.ui.theme.EditorialSerifFamily
+import com.example.ui.components.TransliterationLine
 import com.example.ui.theme.GreekScriptFamily
 import com.example.ui.theme.HebrewScriptFamily
 
@@ -65,6 +72,7 @@ fun HomeScreen(
     featuredVerse: Pair<Passage, Verse>,
     otCount: Int,
     ntCount: Int,
+    apocryphaCount: Int = BibleCatalog.apocryphaBooksCount,
     totalVersesCount: Int,
     bookmarksCount: Int,
     onOpenPassage: (String, String?) -> Unit,
@@ -72,6 +80,10 @@ fun HomeScreen(
     onOpenAlphabetGuide: (Testament) -> Unit,
     onOpenCulturalContext: (Testament) -> Unit = {},
     onOpenAiStudy: () -> Unit,
+    onOpenMasoreticHub: () -> Unit = {},
+    onOpenMasoreticSymbols: () -> Unit = {},
+    onOpenTranslationsHub: () -> Unit = {},
+    onOpenThematicConcordance: () -> Unit = {},
     onOpenThemeSettings: () -> Unit,
     onOpenBooksMenu: () -> Unit = {}
 ) {
@@ -142,20 +154,20 @@ fun HomeScreen(
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(186.dp),
+                        .heightIn(min = 186.dp),
                     shape = RoundedCornerShape(24.dp),
                     border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
-                    Box(modifier = Modifier.fillMaxSize()) {
+                    Box(modifier = Modifier.fillMaxWidth()) {
                         Image(
                             painter = painterResource(id = R.drawable.img_hero_study_1798075170799),
                             contentDescription = "Pergaminho hebraico e códice grego iluminados pela manhã",
                             contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
+                            modifier = Modifier.matchParentSize()
                         )
                         Box(
                             modifier = Modifier
-                                .fillMaxSize()
+                                .matchParentSize()
                                 .background(
                                     Brush.horizontalGradient(
                                         colors = listOf(
@@ -168,9 +180,9 @@ fun HomeScreen(
                         )
                         Column(
                             modifier = Modifier
-                                .fillMaxSize()
+                                .fillMaxWidth()
                                 .padding(20.dp),
-                            verticalArrangement = Arrangement.SpaceBetween
+                            verticalArrangement = Arrangement.spacedBy(18.dp)
                         ) {
                             Surface(
                                 color = Color.White.copy(alpha = 0.16f),
@@ -186,7 +198,7 @@ fun HomeScreen(
                                 )
                             }
 
-                            Column(modifier = Modifier.fillMaxWidth(0.78f)) {
+                            Column(modifier = Modifier.fillMaxWidth(0.92f)) {
                                 Text(
                                     text = "Leia a Palavra nas línguas originais",
                                     fontFamily = EditorialSerifFamily,
@@ -313,6 +325,43 @@ fun HomeScreen(
                             testTag = "explore_nt_card"
                         )
                     }
+                    Surface(
+                        onClick = { onExploreTestament(Testament.APOCRYPHA) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("explore_apocrypha_card"),
+                        shape = RoundedCornerShape(16.dp),
+                        color = testamentContainerColor(Testament.APOCRYPHA),
+                        border = BorderStroke(0.75.dp, testamentAccentColor(Testament.APOCRYPHA).copy(alpha = 0.35f))
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Deuterocanônicos & Apócrifos",
+                                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = testamentOnContainerColor(Testament.APOCRYPHA)
+                                )
+                                Text(
+                                    text = "$apocryphaCount livros · Deuterocanônicos, Enoque, Jubileus, Jasar, Apócrifos do NT e Pais · PT-BR",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = testamentOnContainerColor(Testament.APOCRYPHA).copy(alpha = 0.85f),
+                                    maxLines = 2
+                                )
+                            }
+                            Text(
+                                text = "PT-BR",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = testamentAccentColor(Testament.APOCRYPHA),
+                                modifier = Modifier.padding(start = 12.dp)
+                            )
+                        }
+                    }
                 }
             }
 
@@ -366,13 +415,11 @@ fun HomeScreen(
                             )
                         }
                         Spacer(modifier = Modifier.height(8.dp))
-                        Text(
+                        TransliterationLine(
                             text = verse.transliteration,
-                            fontFamily = GreekScriptFamily,
-                            fontStyle = FontStyle.Italic,
-                            fontSize = 15.sp,
-                            lineHeight = 21.sp,
-                            color = accent
+                            color = accent,
+                            fontSize = 15.5.sp,
+                            lineHeight = 22.sp
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
@@ -523,6 +570,222 @@ fun HomeScreen(
                 }
             }
 
+            item(key = "masoretic_studio_card") {
+                Surface(
+                    onClick = onOpenMasoreticHub,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("open_masoretic_hub_card"),
+                    shape = RoundedCornerShape(18.dp),
+                    color = testamentContainerColor(Testament.OLD).copy(alpha = 0.72f),
+                    border = BorderStroke(0.75.dp, testamentAccentColor(Testament.OLD).copy(alpha = 0.38f))
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(MaterialTheme.colorScheme.secondaryContainer),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "מ",
+                                    fontFamily = HebrewScriptFamily,
+                                    fontSize = 24.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "WLC · SEPTUAGINTA (LXX) · KETIV/QERE",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        letterSpacing = 0.8.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    ),
+                                    color = testamentAccentColor(Testament.OLD)
+                                )
+                                Text(
+                                    text = "Texto Massorético & Pronúncia",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = testamentOnContainerColor(Testament.OLD)
+                                )
+                                Text(
+                                    text = "Niqqud, te'amim, comparação LXX e pronúncia Sefardita + Tiberiana",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = testamentOnContainerColor(Testament.OLD).copy(alpha = 0.85f)
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                                contentDescription = "Abrir Texto Massorético",
+                                tint = testamentAccentColor(Testament.OLD),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                        Surface(
+                            onClick = onOpenMasoreticSymbols,
+                            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.82f),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(0.5.dp, testamentAccentColor(Testament.OLD).copy(alpha = 0.3f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("open_masoretic_symbols_card")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Guia Interativo de Símbolos Massoréticos",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Abrir →",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = testamentAccentColor(Testament.OLD)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            item(key = "translations_hub_card") {
+                Surface(
+                    onClick = onOpenTranslationsHub,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("open_translations_hub_card"),
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Translate,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "TRADUÇÕES E VERSÕES",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    letterSpacing = 0.8.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = "Todas as Traduções Bíblicas",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "6 versões PT-BR offline · 1.500+ mundiais abertas · comparação",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                            contentDescription = "Abrir traduções e versões",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+
+            item(key = "thematic_concordance_card") {
+                Surface(
+                    onClick = onOpenThematicConcordance,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("open_thematic_concordance_card"),
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(MaterialTheme.colorScheme.tertiaryContainer),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.AccountTree,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onTertiaryContainer
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "TEMAS · STRONG · PARALELOS",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    letterSpacing = 0.8.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = MaterialTheme.colorScheme.tertiary
+                            )
+                            Text(
+                                text = "Concordância Temática",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "18 temas bíblicos, paralelos dos Evangelhos e referências TSK",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                            contentDescription = "Abrir Concordância Temática",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+
             item(key = "alphabet_guide") {
                 Surface(
                     onClick = { onOpenAlphabetGuide(Testament.OLD) },
@@ -595,7 +858,7 @@ fun HomeScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            text = "PT-BR: Bíblia Livre (Diego Santos, Mario Sérgio e Marco Teles, 2018 — CC BY 3.0 BR). AT: Westminster Leningrad Codex (WLCa, Domínio Público). NT: Tischendorf 8ª Ed. (Domínio Público).",
+                            text = "PT-BR offline: Bíblia Livre (CC BY 3.0 BR), Bíblia Portuguesa Mundial (Domínio Público), Biblica® Open Nova Bíblia Viva 2007 (CC BY-SA 4.0), Pe. Matos Soares 1956 (CC0 1.0 via bibliacatolica/biblia), BLT e Tradução para Tradutores (CC BY-SA 4.0). Referências cruzadas e paralelos: OpenBible.info / Treasury of Scripture Knowledge (CC BY 4.0). Mundiais abertas: Free Use Bible API (bible.helloao.org). AT: Westminster Leningrad Codex (Domínio Público) + Open Scriptures Hebrew Bible Project (CC BY 4.0). LXX: Swete 1930 (Domínio Público). NT: Tischendorf 8ª Ed. (Domínio Público).",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -625,21 +888,21 @@ private fun TestamentBannerCard(
     Surface(
         onClick = onClick,
         modifier = modifier
-            .height(148.dp)
+            .heightIn(min = 148.dp)
             .testTag(testTag),
         shape = RoundedCornerShape(20.dp),
         border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
+        Box(modifier = Modifier.fillMaxWidth()) {
             Image(
                 painter = painterResource(id = imageRes),
                 contentDescription = "$title Testamento",
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.matchParentSize()
             )
             Box(
                 modifier = Modifier
-                    .fillMaxSize()
+                    .matchParentSize()
                     .background(
                         Brush.verticalGradient(
                             colors = listOf(scrimColor.copy(alpha = 0.25f), scrimColor)
@@ -648,9 +911,9 @@ private fun TestamentBannerCard(
             )
             Column(
                 modifier = Modifier
-                    .fillMaxSize()
+                    .fillMaxWidth()
                     .padding(14.dp),
-                verticalArrangement = Arrangement.SpaceBetween
+                verticalArrangement = Arrangement.spacedBy(18.dp)
             ) {
                 Surface(
                     color = Color.White.copy(alpha = 0.2f),
@@ -674,7 +937,8 @@ private fun TestamentBannerCard(
                         },
                         fontSize = if (testament == Testament.OLD) 20.sp else 13.sp,
                         color = Color.White.copy(alpha = 0.92f),
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = title,
@@ -687,7 +951,7 @@ private fun TestamentBannerCard(
                         text = subtitle,
                         style = MaterialTheme.typography.labelSmall,
                         color = Color.White.copy(alpha = 0.85f),
-                        maxLines = 1
+                        maxLines = 2
                     )
                 }
             }

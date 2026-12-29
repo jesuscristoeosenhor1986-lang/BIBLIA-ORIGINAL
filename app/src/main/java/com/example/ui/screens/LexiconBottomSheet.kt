@@ -65,11 +65,13 @@ import com.example.data.remote.AudioPlaybackState
 import com.example.data.remote.AudioStatus
 import com.example.data.remote.LexiconEntryPtBr
 import com.example.ui.components.PhoneticGuideText
+import com.example.ui.components.TransliterationLine
 import com.example.ui.components.testamentAccentColor
 import com.example.ui.components.testamentContainerColor
 import com.example.ui.components.testamentOnContainerColor
 import com.example.ui.theme.GreekScriptFamily
 import com.example.ui.theme.HebrewScriptFamily
+import com.example.ui.theme.PronunciationSansFamily
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -244,13 +246,13 @@ fun LexiconBottomSheet(
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            Text(
+            TransliterationLine(
                 text = word.transliteration,
-                fontFamily = GreekScriptFamily,
-                fontStyle = FontStyle.Italic,
-                fontSize = 19.sp,
                 color = accent,
-                textAlign = TextAlign.Center
+                fontSize = 18.5.sp,
+                lineHeight = 25.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(horizontal = 8.dp)
             )
 
             Spacer(modifier = Modifier.height(4.dp))
@@ -271,7 +273,7 @@ fun LexiconBottomSheet(
                         .testTag("lexicon_phonetic_card"),
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
                     shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(0.75.dp, accent.copy(alpha = 0.3f))
+                    border = BorderStroke(0.75.dp, accent.copy(alpha = 0.35f))
                 ) {
                     Column(
                         modifier = Modifier.padding(14.dp),
@@ -289,21 +291,37 @@ fun LexiconBottomSheet(
                                 modifier = Modifier.size(16.dp)
                             )
                             Text(
-                                text = "PRONÚNCIA (PT-BR) · ${traditionLabel.uppercase()}",
+                                text = "COMO LER (PT-BR) · ${traditionLabel.uppercase()}",
                                 style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.SemiBold,
+                                    fontFamily = PronunciationSansFamily,
+                                    fontWeight = FontWeight.Bold,
                                     letterSpacing = 0.6.sp
                                 ),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = accent
                             )
                         }
-                        PhoneticGuideText(
-                            phoneticText = phoneticPt,
-                            accentColor = accent,
-                            fontSize = 19.sp,
-                            lineHeight = 25.sp
+                        Surface(
+                            color = MaterialTheme.colorScheme.surface,
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
+                        ) {
+                            PhoneticGuideText(
+                                phoneticText = phoneticPt,
+                                accentColor = accent,
+                                fontSize = 21.sp,
+                                lineHeight = 29.sp,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                            )
+                        }
+                        Text(
+                            text = "Sílaba sublinhada em negrito = sílaba tônica",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = PronunciationSansFamily,
+                                fontSize = 11.5.sp
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Spacer(modifier = Modifier.height(4.dp))
+                        Spacer(modifier = Modifier.height(2.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)

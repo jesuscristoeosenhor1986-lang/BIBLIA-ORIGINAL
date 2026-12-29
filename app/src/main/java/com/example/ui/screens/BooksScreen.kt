@@ -41,6 +41,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -117,7 +118,7 @@ fun BooksScreen(
             item(key = "header") {
                 Column {
                     Text(
-                        text = "BÍBLIA COMPLETA · GÊNESIS A APOCALIPSE",
+                        text = "BIBLIOTECA COMPLETA · AT, NT E APÓCRIFOS",
                         style = MaterialTheme.typography.labelSmall.copy(
                             letterSpacing = 1.2.sp,
                             fontWeight = FontWeight.SemiBold
@@ -125,13 +126,13 @@ fun BooksScreen(
                         color = MaterialTheme.colorScheme.secondary
                     )
                     Text(
-                        text = "66 Livros · 1.189 Capítulos",
+                        text = "${allBooks.size} Livros · ${allBooks.sumOf { it.chapterCount }.toString().replace(Regex("(\\d)(?=(\\d{3})+$)"), "$1.")} Capítulos",
                         style = MaterialTheme.typography.displaySmall,
                         color = MaterialTheme.colorScheme.onBackground
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Toque em qualquer livro para escolher o capítulo. Hebraico (WLCa), Grego (TISCH) e Português (Bíblia Livre) 100% offline.",
+                        text = "66 canônicos + ${allBooks.count { it.testament == Testament.APOCRYPHA }} apócrifos, pseudoepígrafos, testamentos, apócrifos do NT e Pais Apostólicos (leitura PT-BR com cache offline).",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -144,7 +145,7 @@ fun BooksScreen(
                             .fillMaxWidth()
                             .testTag("books_search_input"),
                         placeholder = {
-                            Text("Buscar livro (ex.: Gênesis, Salmos, Apocalipse)...")
+                            Text("Buscar livro (ex.: Gênesis, Tobias, Enoque, Apocalipse)...")
                         },
                         leadingIcon = {
                             Icon(
@@ -187,30 +188,41 @@ fun BooksScreen(
                                 onSelectFilter(null)
                                 selectedSection = null
                             },
-                            label = { Text("Todos (66)") },
+                            label = { Text("Todos (${allBooks.size})") },
                             modifier = Modifier.testTag("filter_all")
                         )
                         FilterChip(
                             selected = selectedFilter == Testament.OLD,
                             onClick = {
                                 onSelectFilter(Testament.OLD)
-                                if (selectedSection?.testament == Testament.NEW) {
+                                if (selectedSection != null && selectedSection?.testament != Testament.OLD) {
                                     selectedSection = null
                                 }
                             },
-                            label = { Text("Hebraico · AT (39)") },
+                            label = { Text("Hebraico · AT (${allBooks.count { it.testament == Testament.OLD }})") },
                             modifier = Modifier.testTag("filter_ot")
                         )
                         FilterChip(
                             selected = selectedFilter == Testament.NEW,
                             onClick = {
                                 onSelectFilter(Testament.NEW)
-                                if (selectedSection?.testament == Testament.OLD) {
+                                if (selectedSection != null && selectedSection?.testament != Testament.NEW) {
                                     selectedSection = null
                                 }
                             },
-                            label = { Text("Grego · NT (27)") },
+                            label = { Text("Grego · NT (${allBooks.count { it.testament == Testament.NEW }})") },
                             modifier = Modifier.testTag("filter_nt")
+                        )
+                        FilterChip(
+                            selected = selectedFilter == Testament.APOCRYPHA,
+                            onClick = {
+                                onSelectFilter(Testament.APOCRYPHA)
+                                if (selectedSection != null && selectedSection?.testament != Testament.APOCRYPHA) {
+                                    selectedSection = null
+                                }
+                            },
+                            label = { Text("Apócrifos (${allBooks.count { it.testament == Testament.APOCRYPHA }})") },
+                            modifier = Modifier.testTag("filter_apocrypha")
                         )
                     }
 
@@ -358,99 +370,107 @@ private fun BibleBookCard(
             color = if (isLast) accent else MaterialTheme.colorScheme.outlineVariant
         )
     ) {
-        Row(modifier = Modifier.height(IntrinsicSize.Min)) {
-            Box(
-                modifier = Modifier
-                    .width(4.dp)
-                    .fillMaxHeight()
-                    .background(accent.copy(alpha = if (isLast) 1f else 0.45f))
-            )
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .drawBehind {
+                    drawRect(
+                        color = accent.copy(alpha = if (isLast) 1f else 0.45f),
+                        size = androidx.compose.ui.geometry.Size(4.dp.toPx(), size.height)
+                    )
+                }
+                .padding(start = 20.dp, end = 16.dp, top = 12.dp, bottom = 12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    Surface(
+                        color = accent.copy(alpha = 0.12f),
+                        shape = RoundedCornerShape(6.dp)
                     ) {
+                        Text(
+                            text = orderLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = accent,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                    TestamentBadge(testament = book.testament, compact = true)
+                    Text(
+                        text = book.namePt,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                }
+                Text(
+                    text = book.nameOriginal,
+                    fontFamily = if (book.testament == Testament.OLD) {
+                        HebrewScriptFamily
+                    } else {
+                        GreekScriptFamily
+                    },
+                    fontSize = if (book.testament == Testament.OLD) 18.sp else 13.sp,
+                    color = accent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                com.example.ui.components.TransliterationLine(
+                    text = book.translit,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 13.sp,
+                    lineHeight = 18.sp,
+                    fontWeight = FontWeight.Normal,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp)
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (curatedCount > 0) {
                         Surface(
-                            color = accent.copy(alpha = 0.12f),
+                            color = accent.copy(alpha = 0.10f),
                             shape = RoundedCornerShape(6.dp)
                         ) {
                             Text(
-                                text = orderLabel,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold
-                                ),
+                                text = if (curatedCount == 1) "1 estudo" else "$curatedCount estudos",
+                                style = MaterialTheme.typography.labelSmall,
                                 color = accent,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
                         }
-                        TestamentBadge(testament = book.testament, compact = true)
-                        Text(
-                            text = book.namePt,
-                            style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
                     }
                     Text(
-                        text = book.nameOriginal,
-                        fontFamily = if (book.testament == Testament.OLD) {
-                            HebrewScriptFamily
-                        } else {
-                            GreekScriptFamily
-                        },
-                        fontSize = if (book.testament == Testament.OLD) 18.sp else 13.sp,
-                        color = accent,
-                        maxLines = 1
+                        text = if (book.chapterCount == 1) "1 capítulo" else "${book.chapterCount} capítulos",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (isLast) accent else MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                }
-
-                Spacer(modifier = Modifier.height(6.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = book.translit,
-                        fontFamily = GreekScriptFamily,
-                        fontStyle = FontStyle.Italic,
-                        fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        if (curatedCount > 0) {
-                            Surface(
-                                color = accent.copy(alpha = 0.10f),
-                                shape = RoundedCornerShape(6.dp)
-                            ) {
-                                Text(
-                                    text = if (curatedCount == 1) "1 estudo" else "$curatedCount estudos",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = accent,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                )
-                            }
-                        }
-                        Text(
-                            text = if (book.chapterCount == 1) "1 capítulo" else "${book.chapterCount} capítulos",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (isLast) accent else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
                 }
             }
         }

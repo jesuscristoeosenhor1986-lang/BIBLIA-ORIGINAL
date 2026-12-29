@@ -15,6 +15,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -75,29 +76,23 @@ fun AiFormattedText(
                             .fillMaxWidth()
                             .padding(vertical = 2.dp)
                     ) {
-                        Row(
+                        androidx.compose.material3.Text(
+                            text = parseInlineFormatting(quoteText),
+                            fontFamily = EditorialSerifFamily,
+                            fontStyle = FontStyle.Italic,
+                            fontSize = 15.sp,
+                            lineHeight = 22.5.sp,
+                            color = textColor,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(androidx.compose.foundation.layout.IntrinsicSize.Min),
-                        ) {
-                            androidx.compose.foundation.layout.Box(
-                                modifier = Modifier
-                                    .width(3.dp)
-                                    .fillMaxHeight()
-                                    .background(accentColor)
-                            )
-                            Text(
-                                text = parseInlineFormatting(quoteText),
-                                fontFamily = EditorialSerifFamily,
-                                fontStyle = FontStyle.Italic,
-                                fontSize = 15.sp,
-                                lineHeight = 22.5.sp,
-                                color = textColor,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(horizontal = 12.dp, vertical = 10.dp)
-                            )
-                        }
+                                .drawBehind {
+                                    drawRect(
+                                        color = accentColor,
+                                        size = androidx.compose.ui.geometry.Size(3.dp.toPx(), size.height)
+                                    )
+                                }
+                                .padding(start = 15.dp, end = 12.dp, top = 10.dp, bottom = 10.dp)
+                        )
                     }
                 }
 

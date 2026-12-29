@@ -9,6 +9,7 @@ import java.text.Normalizer
 object BibleWordCounter {
 
     private val combiningMarksRegex = Regex("\\p{Mn}+")
+    private val strongBlockRegex = Regex("<S>[^<]*</S>")
     private val anyTagRegex = Regex("<[^>]+>")
     private val whitespaceRegex = Regex("\\s+")
     private val strongCodeQueryRegex = Regex("^([HhGg])(\\d{1,4})$")
@@ -30,14 +31,40 @@ object BibleWordCounter {
                 ch in '\u1F00'..'\u1FFF' // Greek Extended
         }
 
+    fun isGreekScriptText(text: String): Boolean =
+        text.any { ch ->
+            ch in '\u0370'..'\u03FF' || // Greek & Coptic
+                ch in '\u1F00'..'\u1FFF' // Greek Extended
+        }
+
+    fun isHebrewScriptText(text: String): Boolean =
+        text.any { ch -> ch in '\u0590'..'\u05FF' }
+
+    private fun foldChar(c: Char): Char = when (val lowered = c.lowercaseChar()) {
+        'ς' -> 'σ'
+        'ך' -> 'כ'
+        'ם' -> 'מ'
+        'ן' -> 'נ'
+        'ף' -> 'פ'
+        'ץ' -> 'צ'
+        else -> lowered
+    }
+
     /**
-     * Strips accents/combining diacritics (including Hebrew niqqud and Greek polytonic marks)
-     * and lowercases the text. Preserves character count for safe Latin highlighting via
-     * [normalizeWithIndexMap].
+     * Strips accents/combining diacritics (including Hebrew niqqud and Greek polytonic marks),
+     * folds Greek final sigma (ς -> σ) and Hebrew final (sofit) letters, and lowercases the text.
+     * Preserves character count for safe highlighting via [normalizeWithIndexMap].
      */
     fun normalize(input: String): String {
         val decomposed = Normalizer.normalize(input, Normalizer.Form.NFD)
-        return combiningMarksRegex.replace(decomposed, "").lowercase()
+        return combiningMarksRegex.replace(decomposed, "")
+            .lowercase()
+            .replace('ς', 'σ')
+            .replace('ך', 'כ')
+            .replace('ם', 'מ')
+            .replace('ן', 'נ')
+            .replace('ף', 'פ')
+            .replace('ץ', 'צ')
     }
 
     /**
@@ -62,7 +89,7 @@ object BibleWordCounter {
                 ) {
                     continue
                 }
-                val lowered = c.lowercaseChar()
+                val lowered = foldChar(c)
                 if (outLen >= indexMap.size) break
                 sb.append(lowered)
                 indexMap[outLen] = i
@@ -195,7 +222,7 @@ object BibleWordCounter {
                     pos = found + targetTag.length
                 }
                 if (matchedInSub) {
-                    val clean = anyTagRegex.replace(sub, "").trim()
+                    val clean = anyTagRegex.replace(strongBlockRegex.replace(sub, ""), "").trim()
                     if (clean.isNotEmpty()) {
                         matchedWords.add(clean)
                     }
@@ -207,12 +234,169 @@ object BibleWordCounter {
             for (m in strongTokenTagRegex.findAll(taggedOriginal)) {
                 if (m.groupValues[2] == strongNum) {
                     count++
-                    val clean = anyTagRegex.replace(m.groupValues[1], "").trim()
+                    val clean = anyTagRegex.replace(strongBlockRegex.replace(m.groupValues[1], ""), "").trim()
                     if (clean.isNotEmpty()) matchedWords.add(clean)
                 }
             }
         }
         return count to matchedWords
+    }
+
+    private val greekPunctuationTrimChars = charArrayOf(
+        ',', '.', ';', ':', '·', '?', '!', '(', ')', '—', '–', '«', '»', '"', '\'', '’', '᾽', '᾿', '[', ']'
+    )
+
+    /**
+     * Matches a normalized Greek Unicode query (accent- and final-sigma-insensitive)
+     * against a clean Greek verse string, returning (count, matchedOriginalTokens).
+     */
+    fun matchGreekUnicodeInVerse(
+        cleanOriginal: String,
+        normalizedQuery: String,
+        wholeWord: Boolean
+    ): Pair<Int, Set<String>> {
+        if (cleanOriginal.isEmpty() || normalizedQuery.isEmpty()) return 0 to emptySet()
+        var count = 0
+        val matched = linkedSetOf<String>()
+        val tokens = cleanOriginal.split(whitespaceRegex)
+        for (raw in tokens) {
+            val token = raw.trim(*greekPunctuationTrimChars)
+            if (token.isEmpty()) continue
+            val normToken = normalize(token)
+            val hits = if (wholeWord) {
+                if (normToken == normalizedQuery) 1 else 0
+            } else {
+                countOccurrencesInNormalized(normToken, normalizedQuery, wholeWord = false)
+            }
+            if (hits > 0) {
+                count += hits
+                matched.add(token)
+            }
+        }
+        return count to matched
+    }
+
+    /**
+     * Transliterates each token of a clean Greek NT verse via [ScriptTransliterator.transliterateGreek]
+     * and matches against a normalized Latin transliteration query (e.g., "logos", "agape", "charis").
+     * Returns (count, matchedOriginalGreekTokens) for direct highlighting in the Greek text.
+     */
+    fun matchGreekTranslitInVerse(
+        cleanOriginal: String,
+        normalizedQuery: String,
+        wholeWord: Boolean
+    ): Pair<Int, Set<String>> {
+        if (cleanOriginal.isEmpty() || normalizedQuery.isEmpty()) return 0 to emptySet()
+        var count = 0
+        val matched = linkedSetOf<String>()
+        val tokens = cleanOriginal.split(whitespaceRegex)
+        for (raw in tokens) {
+            val token = raw.trim(*greekPunctuationTrimChars)
+            if (token.isEmpty()) continue
+            val translit = ScriptTransliterator.transliterateGreek(token)
+            val normTranslit = normalize(translit)
+            val hits = if (wholeWord) {
+                if (normTranslit == normalizedQuery) 1 else 0
+            } else {
+                countOccurrencesInNormalized(normTranslit, normalizedQuery, wholeWord = false)
+            }
+            if (hits > 0) {
+                count += hits
+                matched.add(token)
+            }
+        }
+        return count to matched
+    }
+
+    private val hebrewTokenSplitRegex = Regex("[\\s\\u05BE]+")
+    private val hebrewPunctuationTrimChars = charArrayOf(
+        '׃', '׀', ',', '.', ';', ':', '?', '!', '(', ')', '—', '–', '"', '\'', '’', '[', ']'
+    )
+
+    /**
+     * Normalizes Latin transliterations of Hebrew words so common spelling variants match
+     * (e.g., "kadosh"/"qadosh", "tsedek"/"tsedeq", "torah"/"tora", "'olam"/"olam", "tzedakah"/"tsedaqa").
+     */
+    fun normalizeHebrewTranslit(input: String): String {
+        val base = normalize(input)
+            .replace("'", "")
+            .replace("’", "")
+            .replace("‘", "")
+            .replace("ʻ", "")
+            .replace("ʿ", "")
+            .replace("kh", "ch")
+            .replace("ph", "f")
+            .replace("tz", "ts")
+            .replace("q", "k")
+            .replace("-", "")
+        return if (base.length >= 4 && base.endsWith('h') && !base.endsWith("ch")) {
+            base.dropLast(1)
+        } else {
+            base
+        }
+    }
+
+    /**
+     * Matches a normalized Hebrew Unicode query (niqqud-, cantillation-, and final-letter-insensitive)
+     * against a clean Hebrew OT verse string, splitting on whitespace and maqaf (־).
+     * Returns (count, matchedOriginalHebrewTokens).
+     */
+    fun matchHebrewUnicodeInVerse(
+        cleanOriginal: String,
+        normalizedQuery: String,
+        wholeWord: Boolean
+    ): Pair<Int, Set<String>> {
+        if (cleanOriginal.isEmpty() || normalizedQuery.isEmpty()) return 0 to emptySet()
+        var count = 0
+        val matched = linkedSetOf<String>()
+        val tokens = cleanOriginal.split(hebrewTokenSplitRegex)
+        for (raw in tokens) {
+            val token = raw.trim(*hebrewPunctuationTrimChars)
+            if (token.isEmpty()) continue
+            val normToken = normalize(token)
+            val hits = if (wholeWord) {
+                if (normToken == normalizedQuery) 1 else 0
+            } else {
+                countOccurrencesInNormalized(normToken, normalizedQuery, wholeWord = false)
+            }
+            if (hits > 0) {
+                count += hits
+                matched.add(token)
+            }
+        }
+        return count to matched
+    }
+
+    /**
+     * Transliterates each token of a clean Hebrew OT verse via [ScriptTransliterator.transliterateHebrew]
+     * and matches against a normalized Latin transliteration query (e.g., "shalom", "chesed", "torah").
+     * Returns (count, matchedOriginalHebrewTokens) for direct highlighting in the Hebrew text.
+     */
+    fun matchHebrewTranslitInVerse(
+        cleanOriginal: String,
+        normalizedHebrewQuery: String,
+        wholeWord: Boolean
+    ): Pair<Int, Set<String>> {
+        if (cleanOriginal.isEmpty() || normalizedHebrewQuery.isEmpty()) return 0 to emptySet()
+        var count = 0
+        val matched = linkedSetOf<String>()
+        val tokens = cleanOriginal.split(hebrewTokenSplitRegex)
+        for (raw in tokens) {
+            val token = raw.trim(*hebrewPunctuationTrimChars)
+            if (token.isEmpty()) continue
+            val translit = ScriptTransliterator.transliterateHebrew(token)
+            val normTranslit = normalizeHebrewTranslit(translit)
+            val hits = if (wholeWord) {
+                if (normTranslit == normalizedHebrewQuery) 1 else 0
+            } else {
+                countOccurrencesInNormalized(normTranslit, normalizedHebrewQuery, wholeWord = false)
+            }
+            if (hits > 0) {
+                count += hits
+                matched.add(token)
+            }
+        }
+        return count to matched
     }
 
     private fun isCombiningMark(c: Char): Boolean {

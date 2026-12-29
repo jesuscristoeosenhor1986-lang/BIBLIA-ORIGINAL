@@ -33,6 +33,13 @@ val GreekScriptFamily = FontFamily(
     Font(R.font.gentium_plus, FontWeight.Bold)
 )
 
+val PronunciationSansFamily = FontFamily(
+    Font(R.font.atkinson_hyperlegible, FontWeight.Normal),
+    Font(R.font.atkinson_hyperlegible, FontWeight.Medium),
+    Font(R.font.atkinson_hyperlegible, FontWeight.SemiBold),
+    Font(R.font.atkinson_hyperlegible, FontWeight.Bold)
+)
+
 val BibliaTypography = Typography(
     displaySmall = TextStyle(
         fontFamily = EditorialSerifFamily,

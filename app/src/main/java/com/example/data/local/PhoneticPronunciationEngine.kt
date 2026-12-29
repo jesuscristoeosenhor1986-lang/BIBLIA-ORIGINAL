@@ -12,7 +12,6 @@ import java.text.Normalizer
  * "en ar-KHÊ ên hô LÓ-gos").
  */
 object PhoneticPronunciationEngine {
-    private val anyTagRegex = Regex("<[^>]+>")
 
     fun pronounce(
         originalText: String,
@@ -20,11 +19,11 @@ object PhoneticPronunciationEngine {
         hebrewStyle: HebrewPronunciationStyle = HebrewPronunciationStyle.SEPHARDIC_MODERN,
         greekStyle: GreekPronunciationStyle = GreekPronunciationStyle.ERASMIAN
     ): String {
-        val clean = anyTagRegex.replace(originalText, "").replace(Regex("\\s+"), " ").trim()
+        val clean = ScriptTransliterator.stripTags(originalText)
         if (clean.isEmpty()) return ""
         return when (testament) {
             Testament.OLD -> pronounceHebrew(clean, hebrewStyle)
-            Testament.NEW -> pronounceGreek(clean, greekStyle)
+            Testament.NEW, Testament.APOCRYPHA -> pronounceGreek(clean, greekStyle)
         }
     }
 
@@ -35,23 +34,31 @@ object PhoneticPronunciationEngine {
      */
     fun toOfflineTtsText(phoneticGuide: String): String {
         if (phoneticGuide.isBlank()) return ""
-        return phoneticGuide.split(Regex("\\s+")).joinToString(" ") { token ->
-            val parts = token.split("-")
-            if (parts.size == 1) {
-                parts[0].lowercase()
-            } else {
-                parts.joinToString("") { syllable ->
-                    val letters = syllable.filter { it.isLetter() }
-                    val isStressed = letters.isNotEmpty() && letters.all { it.isUpperCase() }
-                    val lower = syllable.lowercase()
-                    if (isStressed) addPortugueseStressAccent(lower) else lower
+        return phoneticGuide
+            .replace("‖", ",")
+            .replace("│", ",")
+            .replace("׀", "")
+            .replace("׃", ".")
+            .split(Regex("\\s+")).joinToString(" ") { token ->
+                val parts = token.split("-")
+                if (parts.size == 1) {
+                    parts[0].lowercase()
+                } else {
+                    parts.joinToString("") { syllable ->
+                        val letters = syllable.filter { it.isLetter() }
+                        val isStressed = letters.isNotEmpty() && letters.all { it.isUpperCase() }
+                        val lower = syllable.lowercase()
+                        if (isStressed) addPortugueseStressAccent(lower) else lower
+                    }
                 }
             }
-        }
             .replace("kh", "rr")
             .replace("ḥ", "rr")
             .replace("'", "")
             .replace("‘", "")
+            .replace(Regex("\\s+,"), ",")
+            .replace(Regex(",{2,}"), ",")
+            .trim()
     }
 
     private fun addPortugueseStressAccent(syllable: String): String {

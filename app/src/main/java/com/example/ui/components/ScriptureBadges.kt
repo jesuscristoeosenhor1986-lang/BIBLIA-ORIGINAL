@@ -20,6 +20,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.data.model.HighlightColor
 import com.example.data.model.Testament
+import com.example.ui.theme.ApocryphaContainerDark
+import com.example.ui.theme.ApocryphaContainerLight
+import com.example.ui.theme.ApocryphaOnContainerDark
+import com.example.ui.theme.ApocryphaOnContainerLight
+import com.example.ui.theme.ApocryphaPlum
+import com.example.ui.theme.ApocryphaPlumLight
 import com.example.ui.theme.HighlightGold
 import com.example.ui.theme.HighlightLapis
 import com.example.ui.theme.HighlightOlive
@@ -29,18 +35,27 @@ import com.example.ui.theme.HighlightTerracotta
 fun testamentAccentColor(testament: Testament): Color = when (testament) {
     Testament.OLD -> MaterialTheme.colorScheme.secondary
     Testament.NEW -> MaterialTheme.colorScheme.tertiary
+    Testament.APOCRYPHA -> if (isDarkSurface()) ApocryphaPlumLight else ApocryphaPlum
 }
 
 @Composable
 fun testamentContainerColor(testament: Testament): Color = when (testament) {
     Testament.OLD -> MaterialTheme.colorScheme.secondaryContainer
     Testament.NEW -> MaterialTheme.colorScheme.tertiaryContainer
+    Testament.APOCRYPHA -> if (isDarkSurface()) ApocryphaContainerDark else ApocryphaContainerLight
 }
 
 @Composable
 fun testamentOnContainerColor(testament: Testament): Color = when (testament) {
     Testament.OLD -> MaterialTheme.colorScheme.onSecondaryContainer
     Testament.NEW -> MaterialTheme.colorScheme.onTertiaryContainer
+    Testament.APOCRYPHA -> if (isDarkSurface()) ApocryphaOnContainerDark else ApocryphaOnContainerLight
+}
+
+@Composable
+private fun isDarkSurface(): Boolean {
+    val bg = MaterialTheme.colorScheme.background
+    return (0.299f * bg.red + 0.587f * bg.green + 0.114f * bg.blue) < 0.5f
 }
 
 fun highlightColorValue(highlight: HighlightColor): Color? = when (highlight) {

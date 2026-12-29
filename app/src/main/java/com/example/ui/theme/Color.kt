@@ -20,6 +20,14 @@ val GreekSageLight = Color(0xFF8DC8B4)
 val GreekContainerLight = Color(0xFFD9EBE4)
 val GreekContainerDark = Color(0xFF17382D)
 
+// Apocrypha / Deuterocanonical accent — Archival Mulberry / Imperial Plum
+val ApocryphaPlum = Color(0xFF6B3D5C)
+val ApocryphaPlumLight = Color(0xFFD4A8C5)
+val ApocryphaContainerLight = Color(0xFFF0E1EB)
+val ApocryphaContainerDark = Color(0xFF3E2235)
+val ApocryphaOnContainerLight = Color(0xFF421E37)
+val ApocryphaOnContainerDark = Color(0xFFF3DCEF)
+
 // Light Theme Surfaces (Cotton Rag Ivory Paper)
 val IvoryBackground = Color(0xFFFAF6F0)
 val IvorySurface = Color(0xFFFFFFFF)

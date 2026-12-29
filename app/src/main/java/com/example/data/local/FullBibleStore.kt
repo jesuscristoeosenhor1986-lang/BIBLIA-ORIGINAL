@@ -4,8 +4,12 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import com.example.data.model.BibleCatalog
 import com.example.data.model.BookOccurrenceCount
+import com.example.data.model.KetivQereVerseRef
+import com.example.data.model.MasoreticBookSummary
+import com.example.data.model.MasoreticVerseData
 import com.example.data.model.Passage
 import com.example.data.model.SearchHit
+import com.example.data.model.SearchLanguageScope
 import com.example.data.model.Testament
 import com.example.data.model.Verse
 import com.example.data.model.WordCountSummary
@@ -158,7 +162,13 @@ class FullBibleStore(private val context: Context) {
                                 number = vNum,
                                 originalText = cleanOrig,
                                 transliteration = translit,
-                                ptBrText = ptRaw.ifBlank { "—" },
+                                ptBrText = ptRaw.ifBlank {
+                                    if (book.testament == Testament.APOCRYPHA && origTagged.isNotEmpty()) {
+                                        "(Texto original grego — sem tradução PT-BR em domínio público)"
+                                    } else {
+                                        "—"
+                                    }
+                                },
                                 studyNote = "",
                                 words = words
                             )
@@ -175,12 +185,7 @@ class FullBibleStore(private val context: Context) {
                 bookTranslit = book.translit,
                 chapter = chapter,
                 title = curatedTitle ?: "${book.namePt} $chapter",
-                subtitle = curatedSubtitle
-                    ?: if (book.testament == Testament.OLD) {
-                        "Westminster Leningrad Codex · Bíblia Livre (CC BY 3.0 BR)"
-                    } else {
-                        "Tischendorf 8ª Ed. · Bíblia Livre (CC BY 3.0 BR)"
-                    },
+                subtitle = curatedSubtitle ?: defaultSubtitleForBook(book.order, book.testament),
                 verseRangeLabel = if (verses.size == 1) "1" else "1–${verses.last().number}",
                 verses = verses,
                 bookOrder = book.order,
@@ -217,7 +222,13 @@ class FullBibleStore(private val context: Context) {
                     transliteration = if (origTagged.isNotEmpty()) {
                         ScriptTransliterator.transliterate(origTagged, book.testament)
                     } else "",
-                    ptBrText = ptRaw.ifBlank { "—" },
+                    ptBrText = ptRaw.ifBlank {
+                        if (book.testament == Testament.APOCRYPHA && origTagged.isNotEmpty()) {
+                            "(Texto original grego — sem tradução PT-BR em domínio público)"
+                        } else {
+                            "—"
+                        }
+                    },
                     studyNote = "",
                     words = emptyList()
                 )
@@ -259,24 +270,113 @@ class FullBibleStore(private val context: Context) {
         testamentFilter: Testament?,
         bookOrderFilter: Int?,
         curatedByRef: Map<Triple<Int, Int, Int>, Verse>,
-        limit: Int = 150
+        limit: Int = 150,
+        languageScope: SearchLanguageScope = SearchLanguageScope.AUTO
     ): FullSearchResult {
         val trimmed = query.trim()
         if (trimmed.length < 2) return FullSearchResult(emptyList(), 0, null)
         if (!ensureReady()) return FullSearchResult(emptyList(), 0, null)
 
-        return withContext(Dispatchers.IO) {
+        val result = executeSearchPass(
+            trimmed = trimmed,
+            matchMode = matchMode,
+            testamentFilter = testamentFilter,
+            bookOrderFilter = bookOrderFilter,
+            curatedByRef = curatedByRef,
+            limit = limit,
+            languageScope = languageScope,
+            forceGreekTranslit = false,
+            forceHebrewTranslit = false
+        )
+
+        // When user types a Greek or Hebrew transliteration (e.g., "logos", "agape", "shalom", "chesed")
+        // in AUTO mode and PT-BR returns zero matches, automatically check the original-language corpus.
+        val isStrong = BibleWordCounter.parseStrongQuery(trimmed) != null
+        val isOriginalScript = BibleWordCounter.isOriginalScriptText(trimmed)
+        val isTranslitCandidate = trimmed.all {
+            it.isLetter() || it == '-' || it == '\'' || it == '’' ||
+                it == 'ē' || it == 'ō' || it == 'ā' || it == 'ī' || it == 'ū'
+        }
+        val canonicalPtMatches = (result.summary?.otOccurrences ?: 0) + (result.summary?.ntOccurrences ?: 0)
+        if (languageScope == SearchLanguageScope.AUTO &&
+            testamentFilter != Testament.APOCRYPHA &&
+            !isStrong &&
+            !isOriginalScript &&
+            canonicalPtMatches == 0 &&
+            isTranslitCandidate
+        ) {
+            if (testamentFilter != Testament.OLD) {
+                val greekFallback = executeSearchPass(
+                    trimmed = trimmed,
+                    matchMode = matchMode,
+                    testamentFilter = Testament.NEW,
+                    bookOrderFilter = bookOrderFilter,
+                    curatedByRef = curatedByRef,
+                    limit = limit,
+                    languageScope = SearchLanguageScope.GREEK_NT,
+                    forceGreekTranslit = true,
+                    forceHebrewTranslit = false
+                )
+                if ((greekFallback.summary?.totalVerses ?: 0) > 0) {
+                    return greekFallback
+                }
+            }
+            if (testamentFilter != Testament.NEW) {
+                val hebrewFallback = executeSearchPass(
+                    trimmed = trimmed,
+                    matchMode = matchMode,
+                    testamentFilter = Testament.OLD,
+                    bookOrderFilter = bookOrderFilter,
+                    curatedByRef = curatedByRef,
+                    limit = limit,
+                    languageScope = SearchLanguageScope.HEBREW_OT,
+                    forceGreekTranslit = false,
+                    forceHebrewTranslit = true
+                )
+                if ((hebrewFallback.summary?.totalVerses ?: 0) > 0) {
+                    return hebrewFallback
+                }
+            }
+        }
+        return result
+    }
+
+    private suspend fun executeSearchPass(
+        trimmed: String,
+        matchMode: WordMatchMode,
+        testamentFilter: Testament?,
+        bookOrderFilter: Int?,
+        curatedByRef: Map<Triple<Int, Int, Int>, Verse>,
+        limit: Int,
+        languageScope: SearchLanguageScope,
+        forceGreekTranslit: Boolean,
+        forceHebrewTranslit: Boolean
+    ): FullSearchResult = withContext(Dispatchers.IO) {
             val db = database ?: return@withContext FullSearchResult(emptyList(), 0, null)
             val strongParsed = BibleWordCounter.parseStrongQuery(trimmed)
             val isStrong = strongParsed != null
+            val isGreekScript = !isStrong && BibleWordCounter.isGreekScriptText(trimmed)
+            val isHebrewScript = !isStrong && !isGreekScript && BibleWordCounter.isHebrewScriptText(trimmed)
             val isOriginalScript = !isStrong && BibleWordCounter.isOriginalScriptText(trimmed)
+            val isGreekTranslitMode = !isStrong && !isOriginalScript &&
+                (forceGreekTranslit || languageScope == SearchLanguageScope.GREEK_NT)
+            val isHebrewTranslitMode = !isStrong && !isOriginalScript && !isGreekTranslitMode &&
+                (forceHebrewTranslit || languageScope == SearchLanguageScope.HEBREW_OT)
             val wholeWord = matchMode == WordMatchMode.EXACT_WORD
             val normQuery = BibleWordCounter.normalize(trimmed)
+            val normHebrewTranslitQuery = if (isHebrewTranslitMode) {
+                BibleWordCounter.normalizeHebrewTranslit(trimmed)
+            } else {
+                ""
+            }
             val strongCodeNormalized = strongParsed?.let { (isHeb, num) ->
                 (if (isHeb) "H" else "G") + num
             }
 
             if (!isStrong && normQuery.isEmpty()) {
+                return@withContext FullSearchResult(emptyList(), 0, null)
+            }
+            if (isHebrewTranslitMode && normHebrewTranslitQuery.isEmpty()) {
                 return@withContext FullSearchResult(emptyList(), 0, null)
             }
 
@@ -287,8 +387,11 @@ class FullBibleStore(private val context: Context) {
                 val bRange = if (isHeb) "b BETWEEN 1 AND 39" else "b BETWEEN 40 AND 66"
                 sql = "SELECT b, c, v, pt, orig FROM verses WHERE $bRange AND orig LIKE ? ORDER BY b ASC, c ASC, v ASC"
                 args = arrayOf("%<S>$num</S>%")
-            } else if (isOriginalScript) {
-                sql = "SELECT b, c, v, pt, orig FROM verses ORDER BY b ASC, c ASC, v ASC"
+            } else if (isGreekScript || isGreekTranslitMode) {
+                sql = "SELECT b, c, v, pt, orig FROM verses WHERE b BETWEEN 40 AND 66 ORDER BY b ASC, c ASC, v ASC"
+                args = null
+            } else if (isHebrewScript || isHebrewTranslitMode || isOriginalScript) {
+                sql = "SELECT b, c, v, pt, orig FROM verses WHERE b BETWEEN 1 AND 39 ORDER BY b ASC, c ASC, v ASC"
                 args = null
             } else {
                 sql = "SELECT b, c, v, pt, orig FROM verses ORDER BY b ASC, c ASC, v ASC"
@@ -301,16 +404,19 @@ class FullBibleStore(private val context: Context) {
             var otVerses = 0
             var ntOccurrences = 0
             var ntVerses = 0
+            var apocryphaOccurrences = 0
+            var apocryphaVerses = 0
             var filteredVerseCount = 0
 
-            val bookOccurrences = IntArray(67)
-            val bookVerses = IntArray(67)
+            val maxBook = BibleCatalog.TOTAL_BOOKS
+            val bookOccurrences = IntArray(maxBook + 1)
+            val bookVerses = IntArray(maxBook + 1)
             val hits = ArrayList<SearchHit>(minOf(limit, 64))
 
             db.rawQuery(sql, args).use { cursor ->
                 while (cursor.moveToNext()) {
                     val b = cursor.getInt(0)
-                    if (b !in 1..66) continue
+                    if (b !in 1..maxBook) continue
                     val ptRaw = cursor.getString(3) ?: ""
                     val origTagged = cursor.getString(4) ?: ""
 
@@ -327,6 +433,50 @@ class FullBibleStore(private val context: Context) {
                         occurrencesInVerse = count
                         matchedOrigTerms = terms
                         matchReason = "Strong $strongCodeNormalized"
+                    } else if (isGreekScript) {
+                        val cleanOrig = ScriptTransliterator.stripTags(origTagged)
+                        val (count, terms) = BibleWordCounter.matchGreekUnicodeInVerse(
+                            cleanOriginal = cleanOrig,
+                            normalizedQuery = normQuery,
+                            wholeWord = wholeWord
+                        )
+                        if (count <= 0) continue
+                        occurrencesInVerse = count
+                        matchedOrigTerms = terms
+                        matchReason = "Grego original"
+                    } else if (isHebrewScript) {
+                        val cleanOrig = ScriptTransliterator.stripTags(origTagged)
+                        val (count, terms) = BibleWordCounter.matchHebrewUnicodeInVerse(
+                            cleanOriginal = cleanOrig,
+                            normalizedQuery = normQuery,
+                            wholeWord = wholeWord
+                        )
+                        if (count <= 0) continue
+                        occurrencesInVerse = count
+                        matchedOrigTerms = terms
+                        matchReason = "Hebraico original"
+                    } else if (isGreekTranslitMode) {
+                        val cleanOrig = ScriptTransliterator.stripTags(origTagged)
+                        val (count, terms) = BibleWordCounter.matchGreekTranslitInVerse(
+                            cleanOriginal = cleanOrig,
+                            normalizedQuery = normQuery,
+                            wholeWord = wholeWord
+                        )
+                        if (count <= 0) continue
+                        occurrencesInVerse = count
+                        matchedOrigTerms = terms
+                        matchReason = "Grego (translit.)"
+                    } else if (isHebrewTranslitMode) {
+                        val cleanOrig = ScriptTransliterator.stripTags(origTagged)
+                        val (count, terms) = BibleWordCounter.matchHebrewTranslitInVerse(
+                            cleanOriginal = cleanOrig,
+                            normalizedHebrewQuery = normHebrewTranslitQuery,
+                            wholeWord = wholeWord
+                        )
+                        if (count <= 0) continue
+                        occurrencesInVerse = count
+                        matchedOrigTerms = terms
+                        matchReason = "Hebraico (translit.)"
                     } else if (isOriginalScript) {
                         val cleanOrig = ScriptTransliterator.stripTags(origTagged)
                         val normOrig = BibleWordCounter.normalize(cleanOrig)
@@ -357,16 +507,27 @@ class FullBibleStore(private val context: Context) {
                     totalVerses++
                     bookOccurrences[b] += occurrencesInVerse
                     bookVerses[b]++
-                    if (b <= 39) {
-                        otOccurrences += occurrencesInVerse
-                        otVerses++
-                    } else {
-                        ntOccurrences += occurrencesInVerse
-                        ntVerses++
+                    when {
+                        b <= 39 -> {
+                            otOccurrences += occurrencesInVerse
+                            otVerses++
+                        }
+                        b <= 66 -> {
+                            ntOccurrences += occurrencesInVerse
+                            ntVerses++
+                        }
+                        else -> {
+                            apocryphaOccurrences += occurrencesInVerse
+                            apocryphaVerses++
+                        }
                     }
 
                     // Check active UI filters before building SearchHit
-                    val verseTestament = if (b <= 39) Testament.OLD else Testament.NEW
+                    val verseTestament = when {
+                        b <= 39 -> Testament.OLD
+                        b <= 66 -> Testament.NEW
+                        else -> Testament.APOCRYPHA
+                    }
                     val matchesTestament = testamentFilter == null || testamentFilter == verseTestament
                     val matchesBook = bookOrderFilter == null || bookOrderFilter == b
                     if (!matchesTestament || !matchesBook) continue
@@ -387,7 +548,13 @@ class FullBibleStore(private val context: Context) {
                             transliteration = if (cleanOrig.isNotEmpty()) {
                                 ScriptTransliterator.transliterate(origTagged, book.testament)
                             } else "",
-                            ptBrText = ptRaw.ifBlank { "—" },
+                            ptBrText = ptRaw.ifBlank {
+                                if (book.testament == Testament.APOCRYPHA && cleanOrig.isNotEmpty()) {
+                                    "(Texto original grego — sem tradução PT-BR em domínio público)"
+                                } else {
+                                    "—"
+                                }
+                            },
                             studyNote = "",
                             words = emptyList()
                         )
@@ -419,7 +586,7 @@ class FullBibleStore(private val context: Context) {
             }
 
             val bookCounts = buildList {
-                for (b in 1..66) {
+                for (b in 1..maxBook) {
                     val occ = bookOccurrences[b]
                     if (occ > 0) {
                         val book = BibleCatalog.getBook(b) ?: continue
@@ -442,14 +609,16 @@ class FullBibleStore(private val context: Context) {
                 matchMode = matchMode,
                 isStrongQuery = isStrong,
                 strongCodeNormalized = strongCodeNormalized,
-                isOriginalScriptQuery = isOriginalScript,
+                isOriginalScriptQuery = isOriginalScript || isGreekTranslitMode || isHebrewTranslitMode,
                 totalOccurrences = totalOccurrences,
                 totalVerses = totalVerses,
                 otOccurrences = otOccurrences,
                 otVerses = otVerses,
                 ntOccurrences = ntOccurrences,
                 ntVerses = ntVerses,
-                bookCounts = bookCounts
+                bookCounts = bookCounts,
+                apocryphaOccurrences = apocryphaOccurrences,
+                apocryphaVerses = apocryphaVerses
             )
 
             FullSearchResult(
@@ -458,16 +627,353 @@ class FullBibleStore(private val context: Context) {
                 summary = summary
             )
         }
-    }
 
     suspend fun getTotalVersesCount(): Int {
-        if (!ensureReady()) return 31279
+        if (!ensureReady()) return 56051
         return withContext(Dispatchers.IO) {
-            val db = database ?: return@withContext 31279
+            val db = database ?: return@withContext 56051
             db.rawQuery("SELECT COUNT(*) FROM verses", null).use { c ->
-                if (c.moveToFirst()) c.getInt(0) else 31279
+                if (c.moveToFirst()) c.getInt(0) else 56051
             }
         }
+    }
+
+    suspend fun loadMasoreticChapter(bookOrder: Int, chapter: Int): Map<Int, MasoreticVerseData> {
+        if (bookOrder !in 1..39) return emptyMap()
+        if (!ensureReady()) return emptyMap()
+        return withContext(Dispatchers.IO) {
+            val db = database ?: return@withContext emptyMap()
+            val result = mutableMapOf<Int, MasoreticVerseData>()
+            try {
+                db.rawQuery(
+                    """
+                    SELECT m.v, m.wlc_full, m.kq_json, l.greek
+                    FROM masoretic_ot m
+                    LEFT JOIN lxx_ot l ON m.b = l.b AND m.c = l.c AND m.v = l.v
+                    WHERE m.b = ? AND m.c = ?
+                    ORDER BY m.v ASC
+                    """.trimIndent(),
+                    arrayOf(bookOrder.toString(), chapter.toString())
+                ).use { cursor ->
+                    while (cursor.moveToNext()) {
+                        val vNum = cursor.getInt(0)
+                        val wlcFull = cursor.getString(1) ?: ""
+                        val kqJson = cursor.getString(2) ?: ""
+                        val lxxGreek = if (cursor.isNull(3)) null else cursor.getString(3)
+                        if (wlcFull.isNotBlank()) {
+                            result[vNum] = MasoreticProcessor.buildVerseData(
+                                wlcFull = wlcFull,
+                                kqJson = kqJson,
+                                lxxGreek = lxxGreek,
+                                bookOrder = bookOrder
+                            )
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                android.util.Log.w("FullBibleStore", "Failed loading Masoretic data for $bookOrder:$chapter", e)
+            }
+            result
+        }
+    }
+
+    suspend fun loadMasoreticPreview(bookOrder: Int, chapter: Int, verseNumber: Int): MasoreticVerseData? {
+        if (bookOrder !in 1..39) return null
+        if (!ensureReady()) return null
+        return withContext(Dispatchers.IO) {
+            val db = database ?: return@withContext null
+            try {
+                db.rawQuery(
+                    """
+                    SELECT m.wlc_full, m.kq_json, l.greek
+                    FROM masoretic_ot m
+                    LEFT JOIN lxx_ot l ON m.b = l.b AND m.c = l.c AND m.v = l.v
+                    WHERE m.b = ? AND m.c = ? AND m.v = ?
+                    LIMIT 1
+                    """.trimIndent(),
+                    arrayOf(bookOrder.toString(), chapter.toString(), verseNumber.toString())
+                ).use { cursor ->
+                    if (!cursor.moveToFirst()) return@withContext null
+                    val wlcFull = cursor.getString(0) ?: return@withContext null
+                    val kqJson = cursor.getString(1) ?: ""
+                    val lxxGreek = if (cursor.isNull(2)) null else cursor.getString(2)
+                    MasoreticProcessor.buildVerseData(wlcFull, kqJson, lxxGreek, bookOrder)
+                }
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
+
+    suspend fun loadMasoreticBookSummaries(): List<MasoreticBookSummary> {
+        if (!ensureReady()) return emptyList()
+        return withContext(Dispatchers.IO) {
+            val db = database ?: return@withContext emptyList()
+            val verseCounts = IntArray(40)
+            val variantCounts = IntArray(40)
+            try {
+                db.rawQuery(
+                    "SELECT b, kq_json FROM masoretic_ot WHERE kq_json != ''",
+                    null
+                ).use { cursor ->
+                    while (cursor.moveToNext()) {
+                        val b = cursor.getInt(0)
+                        if (b !in 1..39) continue
+                        val kqJson = cursor.getString(1) ?: ""
+                        val parsed = MasoreticProcessor.parseKetivQereJson(kqJson)
+                        if (parsed.isNotEmpty()) {
+                            verseCounts[b]++
+                            variantCounts[b] += parsed.size
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                android.util.Log.w("FullBibleStore", "Failed loading Masoretic summaries", e)
+            }
+            BibleCatalog.books.filter { it.testament == Testament.OLD }.map { book ->
+                MasoreticBookSummary(
+                    bookOrder = book.order,
+                    bookNamePt = book.namePt,
+                    nameOriginal = book.nameOriginal,
+                    sectionLabel = book.section.label,
+                    chaptersCount = book.chapterCount,
+                    kqVersesCount = verseCounts[book.order],
+                    kqVariantsCount = variantCounts[book.order]
+                )
+            }
+        }
+    }
+
+    suspend fun loadKetivQereVerses(bookOrder: Int? = null, limit: Int = 120): List<KetivQereVerseRef> {
+        if (!ensureReady()) return emptyList()
+        return withContext(Dispatchers.IO) {
+            val db = database ?: return@withContext emptyList()
+            val sql = if (bookOrder != null && bookOrder in 1..39) {
+                """
+                SELECT m.b, m.c, m.v, m.wlc_full, m.kq_json, COALESCE(v.pt, '')
+                FROM masoretic_ot m
+                LEFT JOIN verses v ON m.b = v.b AND m.c = v.c AND m.v = v.v
+                WHERE m.b = ? AND m.kq_json != ''
+                ORDER BY m.b ASC, m.c ASC, m.v ASC
+                LIMIT ?
+                """.trimIndent()
+            } else {
+                """
+                SELECT m.b, m.c, m.v, m.wlc_full, m.kq_json, COALESCE(v.pt, '')
+                FROM masoretic_ot m
+                LEFT JOIN verses v ON m.b = v.b AND m.c = v.c AND m.v = v.v
+                WHERE m.kq_json != ''
+                ORDER BY m.b ASC, m.c ASC, m.v ASC
+                LIMIT ?
+                """.trimIndent()
+            }
+            val args = if (bookOrder != null && bookOrder in 1..39) {
+                arrayOf(bookOrder.toString(), limit.toString())
+            } else {
+                arrayOf(limit.toString())
+            }
+            val out = mutableListOf<KetivQereVerseRef>()
+            try {
+                db.rawQuery(sql, args).use { cursor ->
+                    while (cursor.moveToNext()) {
+                        val b = cursor.getInt(0)
+                        val c = cursor.getInt(1)
+                        val v = cursor.getInt(2)
+                        val wlc = cursor.getString(3) ?: continue
+                        val kqJson = cursor.getString(4) ?: continue
+                        val pt = cursor.getString(5) ?: ""
+                        val variants = MasoreticProcessor.parseKetivQereJson(kqJson)
+                        if (variants.isEmpty()) continue
+                        val book = BibleCatalog.getBook(b) ?: continue
+                        out.add(
+                            KetivQereVerseRef(
+                                bookOrder = b,
+                                bookNamePt = book.namePt,
+                                chapter = c,
+                                verse = v,
+                                wlcFull = wlc,
+                                ptBrText = pt,
+                                variants = variants
+                            )
+                        )
+                    }
+                }
+            } catch (e: Exception) {
+                android.util.Log.w("FullBibleStore", "Failed loading K/Q verses", e)
+            }
+            out
+        }
+    }
+
+    suspend fun loadPtTranslationChapter(
+        translationId: String,
+        bookOrder: Int,
+        chapter: Int
+    ): Map<Int, String> {
+        if (translationId == "por_blj") return emptyMap()
+        if (!ensureReady()) return emptyMap()
+        return withContext(Dispatchers.IO) {
+            val db = database ?: return@withContext emptyMap()
+            val out = LinkedHashMap<Int, String>()
+            try {
+                db.rawQuery(
+                    "SELECT v, text FROM pt_translations WHERE tid = ? AND b = ? AND c = ? ORDER BY v ASC",
+                    arrayOf(translationId, bookOrder.toString(), chapter.toString())
+                ).use { cursor ->
+                    while (cursor.moveToNext()) {
+                        out[cursor.getInt(0)] = cursor.getString(1)
+                    }
+                }
+            } catch (e: Exception) {
+                android.util.Log.w("FullBibleStore", "Failed loading PT translation $translationId", e)
+            }
+            out
+        }
+    }
+
+    suspend fun loadPtTranslationsForVerse(
+        bookOrder: Int,
+        chapter: Int,
+        verseNumber: Int
+    ): Map<String, String> {
+        if (!ensureReady()) return emptyMap()
+        return withContext(Dispatchers.IO) {
+            val db = database ?: return@withContext emptyMap()
+            val out = LinkedHashMap<String, String>()
+            try {
+                db.rawQuery(
+                    "SELECT pt FROM verses WHERE b = ? AND c = ? AND v = ? LIMIT 1",
+                    arrayOf(bookOrder.toString(), chapter.toString(), verseNumber.toString())
+                ).use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val primary = cursor.getString(0)
+                        if (!primary.isNullOrBlank()) {
+                            out["por_blj"] = primary
+                        }
+                    }
+                }
+                db.rawQuery(
+                    "SELECT tid, text FROM pt_translations WHERE b = ? AND c = ? AND v = ? ORDER BY tid ASC",
+                    arrayOf(bookOrder.toString(), chapter.toString(), verseNumber.toString())
+                ).use { cursor ->
+                    while (cursor.moveToNext()) {
+                        out[cursor.getString(0)] = cursor.getString(1)
+                    }
+                }
+            } catch (e: Exception) {
+                android.util.Log.w("FullBibleStore", "Failed loading verse translations", e)
+            }
+            out
+        }
+    }
+
+    suspend fun getPtTranslationVerseCounts(): Map<String, Int> {
+        if (!ensureReady()) return emptyMap()
+        return withContext(Dispatchers.IO) {
+            val db = database ?: return@withContext emptyMap()
+            val out = LinkedHashMap<String, Int>()
+            try {
+                db.rawQuery("SELECT COUNT(*) FROM verses WHERE b BETWEEN 1 AND 66", null).use { c ->
+                    if (c.moveToFirst()) out["por_blj"] = c.getInt(0)
+                }
+                db.rawQuery("SELECT tid, COUNT(*) FROM pt_translations GROUP BY tid", null).use { c ->
+                    while (c.moveToNext()) {
+                        out[c.getString(0)] = c.getInt(1)
+                    }
+                }
+            } catch (e: Exception) {
+                android.util.Log.w("FullBibleStore", "Failed counting PT translations", e)
+            }
+            out
+        }
+    }
+
+    suspend fun loadCrossRefsForChapter(
+        bookOrder: Int,
+        chapter: Int
+    ): Map<Int, List<ParallelReference>> {
+        if (bookOrder !in 1..66) return emptyMap()
+        if (!ensureReady()) return emptyMap()
+        return withContext(Dispatchers.IO) {
+            val db = database ?: return@withContext emptyMap()
+            val out = LinkedHashMap<Int, List<ParallelReference>>()
+            try {
+                db.rawQuery(
+                    "SELECT v, refs FROM cross_refs WHERE b = ? AND c = ? ORDER BY v ASC",
+                    arrayOf(bookOrder.toString(), chapter.toString())
+                ).use { cursor ->
+                    while (cursor.moveToNext()) {
+                        val vNum = cursor.getInt(0)
+                        val raw = cursor.getString(1) ?: continue
+                        val parsed = ParentheticalNotesExtractor.parseCrossRefs(raw)
+                        if (parsed.isNotEmpty()) {
+                            out[vNum] = parsed
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                android.util.Log.w("FullBibleStore", "Failed loading cross_refs for $bookOrder:$chapter", e)
+            }
+            out
+        }
+    }
+
+    suspend fun loadParallelVersesWithText(
+        refs: List<ParallelReference>,
+        preferredTranslationId: String = "por_blj"
+    ): List<ParallelReference> {
+        if (refs.isEmpty()) return emptyList()
+        if (!ensureReady()) return refs
+        return withContext(Dispatchers.IO) {
+            val db = database ?: return@withContext refs
+            refs.map { ref ->
+                var preview = ""
+                try {
+                    if (preferredTranslationId != "por_blj") {
+                        db.rawQuery(
+                            "SELECT text FROM pt_translations WHERE tid = ? AND b = ? AND c = ? AND v = ? LIMIT 1",
+                            arrayOf(
+                                preferredTranslationId,
+                                ref.bookOrder.toString(),
+                                ref.startChapter.toString(),
+                                ref.startVerse.toString()
+                            )
+                        ).use { cursor ->
+                            if (cursor.moveToFirst()) {
+                                preview = cursor.getString(0).orEmpty()
+                            }
+                        }
+                    }
+                    if (preview.isBlank()) {
+                        db.rawQuery(
+                            "SELECT pt FROM verses WHERE b = ? AND c = ? AND v = ? LIMIT 1",
+                            arrayOf(
+                                ref.bookOrder.toString(),
+                                ref.startChapter.toString(),
+                                ref.startVerse.toString()
+                            )
+                        ).use { cursor ->
+                            if (cursor.moveToFirst()) {
+                                preview = cursor.getString(0).orEmpty()
+                            }
+                        }
+                    }
+                } catch (_: Exception) {
+                    // Keep empty preview if lookup fails
+                }
+                ref.copy(textPreview = preview.trim())
+            }
+        }
+    }
+
+    suspend fun loadParentheticalsForVerse(
+        bookOrder: Int,
+        chapter: Int,
+        verseNumber: Int,
+        activeText: String
+    ): List<ParentheticalNote> {
+        val translations = loadPtTranslationsForVerse(bookOrder, chapter, verseNumber)
+        return ParentheticalNotesExtractor.extractNotes(activeText, translations)
     }
 
     suspend fun fetchOnlineStrongDefinition(strongCode: String): String? = withContext(Dispatchers.IO) {
@@ -516,7 +1022,33 @@ class FullBibleStore(private val context: Context) {
         private const val ASSET_STRIPPED_NAME = "bible_full.db"
         private const val DB_FILE_NAME = "bible_full.db"
         private const val VERSION_FILE_NAME = "bible_full.ver"
-        private const val DB_VERSION = "v2_66b_1189c"
+        private const val DB_VERSION = "v7_wlc_lxx_pt_xrefs"
+
+        /**
+         * Returns true for apocryphal books whose bundled source text is English or Greek-only
+         * (no CC0/PD Portuguese dataset exists), so ReaderScreen automatically offers/applies
+         * cached PT-BR translation via Gemini.
+         */
+        fun needsPtBrTranslation(bookOrder: Int): Boolean =
+            bookOrder in 78..BibleCatalog.TOTAL_BOOKS && bookOrder != 83
+
+        fun defaultSubtitleForBook(bookOrder: Int, testament: Testament): String = when {
+            testament == Testament.OLD -> "WLC · LXX Swete 1930 · Bíblia Livre"
+            testament == Testament.NEW -> "Tischendorf 8ª Ed. · Bíblia Livre (CC BY 3.0 BR)"
+            bookOrder in 67..76 -> "Deuterocanônico · Pe. Matos Soares (CC0) · Septuaginta Swete 1930"
+            bookOrder == 77 -> "Deuterocanônico · Pe. Matos Soares (CC0, Est 11–16)"
+            bookOrder == 83 -> "Deuterocanônico · PT-BR (pt.wikisource.org) · Septuaginta Swete 1930"
+            bookOrder == 79 -> "Apócrifo · Fonte EN: WEB (Domínio Público) · Tradução PT-BR disponível"
+            bookOrder == 84 -> "Septuaginta Swete 1930 · Fonte EN: Brenton · Tradução PT-BR disponível"
+            bookOrder in listOf(78, 80, 81, 82) -> "Septuaginta Swete 1930 · Fonte EN: WEB · Tradução PT-BR disponível"
+            bookOrder in listOf(85, 87) -> "Septuaginta Swete 1930 + EN (Domínio Público) · Tradução PT-BR disponível"
+            bookOrder == 86 -> "Septuaginta Swete 1930 (Grego original) · Tradução PT-BR disponível"
+            bookOrder in 88..116 -> "Pseudoepígrafo / Qumran · Domínio Público · Tradução PT-BR disponível"
+            bookOrder in 117..134 -> "Testamento Patriarcal · Domínio Público · Tradução PT-BR disponível"
+            bookOrder in 135..140 -> "Apócrifo / Pai Apostólico · Domínio Público · Tradução PT-BR disponível"
+            bookOrder in 141..149 -> "Evangelho Apócrifo (Domínio Público) · Tradução PT-BR disponível"
+            else -> "Pai Apostólico (CCEL ANF · Domínio Público) · Tradução PT-BR disponível"
+        }
 
         fun fullVerseId(bookOrder: Int, chapter: Int, verseNumber: Int): String =
             "full_${bookOrder}_${chapter}_${verseNumber}"

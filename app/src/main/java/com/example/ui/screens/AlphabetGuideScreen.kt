@@ -4,6 +4,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -60,13 +62,15 @@ import com.example.data.remote.AudioPlaybackState
 import com.example.data.remote.AudioStatus
 import com.example.ui.components.AudioMiniPlayerBar
 import com.example.ui.components.PhoneticGuideText
+import com.example.ui.components.TransliterationLine
 import com.example.ui.components.testamentAccentColor
 import com.example.ui.components.testamentContainerColor
 import com.example.ui.components.testamentOnContainerColor
 import com.example.ui.theme.GreekScriptFamily
 import com.example.ui.theme.HebrewScriptFamily
+import com.example.ui.theme.PronunciationSansFamily
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AlphabetGuideScreen(
     initialTestament: Testament,
@@ -210,142 +214,201 @@ fun AlphabetGuideScreen(
                             color = if (isPlaying) accent else MaterialTheme.colorScheme.outlineVariant
                         )
                     ) {
-                        Row(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Surface(
-                                color = testamentContainerColor(currentTestament),
-                                shape = RoundedCornerShape(14.dp),
-                                modifier = Modifier.size(58.dp)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Text(
-                                        text = if (entry.finalForm != null) {
-                                            "${entry.symbol} ${entry.finalForm}"
-                                        } else {
-                                            entry.symbol
-                                        },
-                                        fontFamily = if (selectedTab == 0) {
-                                            HebrewScriptFamily
-                                        } else {
-                                            GreekScriptFamily
-                                        },
-                                        fontSize = if (entry.symbol.length > 2) 17.sp else 26.sp,
-                                        color = testamentOnContainerColor(currentTestament),
-                                        textAlign = TextAlign.Center
-                                    )
-                                }
-                            }
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                Surface(
+                                    color = testamentContainerColor(currentTestament),
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier.size(64.dp)
                                 ) {
-                                    Text(
-                                        text = entry.name,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Surface(
-                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                        shape = RoundedCornerShape(6.dp)
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center
                                     ) {
                                         Text(
-                                            text = entry.transliteration,
-                                            fontFamily = GreekScriptFamily,
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 12.sp,
-                                            color = accent,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.height(3.dp))
-                                Text(
-                                    text = entry.pronunciationPt,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    CompositionLocalProvider(
-                                        LocalLayoutDirection provides if (selectedTab == 0) {
-                                            LayoutDirection.Rtl
-                                        } else {
-                                            LayoutDirection.Ltr
-                                        }
-                                    ) {
-                                        Text(
-                                            text = entry.exampleOriginal,
+                                            text = if (entry.finalForm != null) {
+                                                "${entry.symbol} ${entry.finalForm}"
+                                            } else {
+                                                entry.symbol
+                                            },
                                             fontFamily = if (selectedTab == 0) {
                                                 HebrewScriptFamily
                                             } else {
                                                 GreekScriptFamily
                                             },
-                                            fontSize = if (selectedTab == 0) 16.sp else 14.sp,
+                                            fontSize = if (entry.symbol.length > 2) 18.sp else if (entry.finalForm != null) 22.sp else 28.sp,
+                                            color = testamentOnContainerColor(currentTestament),
+                                            textAlign = TextAlign.Center
+                                        )
+                                        if (entry.finalForm != null) {
+                                            Text(
+                                                text = "final",
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontFamily = PronunciationSansFamily,
+                                                    fontSize = 10.sp
+                                                ),
+                                                color = testamentOnContainerColor(currentTestament).copy(alpha = 0.78f)
+                                            )
+                                        }
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = entry.name,
+                                            style = MaterialTheme.typography.titleMedium.copy(
+                                                fontFamily = PronunciationSansFamily,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 16.5.sp
+                                            ),
                                             color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Surface(
+                                            color = accent.copy(alpha = 0.12f),
+                                            shape = RoundedCornerShape(6.dp)
+                                        ) {
+                                            Text(
+                                                text = entry.transliteration,
+                                                fontFamily = PronunciationSansFamily,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 13.sp,
+                                                letterSpacing = 0.3.sp,
+                                                color = accent,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = entry.pronunciationPt,
+                                        style = MaterialTheme.typography.bodyMedium.copy(
+                                            fontFamily = PronunciationSansFamily,
+                                            fontSize = 14.sp,
+                                            lineHeight = 20.sp
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onSpeakEntry(entry, currentTestament) },
+                                    modifier = Modifier.testTag("alphabet_listen_${entry.name}")
+                                ) {
+                                    when {
+                                        isLoading -> {
+                                            CircularProgressIndicator(
+                                                strokeWidth = 2.dp,
+                                                color = accent,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+
+                                        isPlaying -> {
+                                            Icon(
+                                                imageVector = Icons.Filled.Stop,
+                                                contentDescription = "Parar pronúncia de ${entry.name}",
+                                                tint = accent,
+                                                modifier = Modifier.size(22.dp)
+                                            )
+                                        }
+
+                                        else -> {
+                                            Icon(
+                                                imageVector = Icons.Outlined.VolumeUp,
+                                                contentDescription = "Ouvir pronúncia de ${entry.name}",
+                                                tint = accent,
+                                                modifier = Modifier.size(22.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Dedicated clear example card stacked below so letters never crowd
+                            Surface(
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    FlowRow(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        CompositionLocalProvider(
+                                            LocalLayoutDirection provides if (selectedTab == 0) {
+                                                LayoutDirection.Rtl
+                                            } else {
+                                                LayoutDirection.Ltr
+                                            }
+                                        ) {
+                                            Text(
+                                                text = entry.exampleOriginal,
+                                                fontFamily = if (selectedTab == 0) {
+                                                    HebrewScriptFamily
+                                                } else {
+                                                    GreekScriptFamily
+                                                },
+                                                fontSize = if (selectedTab == 0) 20.sp else 17.sp,
+                                                lineHeight = if (selectedTab == 0) 28.sp else 23.sp,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
+                                        Text(
+                                            text = "“${entry.exampleMeaning}”",
+                                            style = MaterialTheme.typography.bodySmall.copy(
+                                                fontFamily = PronunciationSansFamily,
+                                                fontWeight = FontWeight.Medium,
+                                                fontSize = 13.5.sp
+                                            ),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                     if (examplePhonetic.isNotBlank()) {
-                                        PhoneticGuideText(
-                                            phoneticText = examplePhonetic,
-                                            accentColor = accent,
-                                            fontSize = 13.sp,
-                                            lineHeight = 18.sp
-                                        )
-                                    } else {
-                                        Text(
-                                            text = "(${entry.exampleTranslit})",
-                                            fontFamily = GreekScriptFamily,
-                                            fontStyle = FontStyle.Italic,
-                                            fontSize = 12.5.sp,
-                                            color = accent
-                                        )
+                                        Column(
+                                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                                        ) {
+                                            Text(
+                                                text = "Como ler:",
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontFamily = PronunciationSansFamily,
+                                                    fontSize = 12.sp
+                                                ),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                            PhoneticGuideText(
+                                                phoneticText = examplePhonetic,
+                                                accentColor = accent,
+                                                fontSize = 15.5.sp,
+                                                lineHeight = 22.sp
+                                            )
+                                        }
                                     }
-                                    Text(
-                                        text = "· ${entry.exampleMeaning}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    TransliterationLine(
+                                        text = "Transliteração: ${entry.exampleTranslit}",
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontSize = 12.5.sp,
+                                        lineHeight = 17.sp,
+                                        fontWeight = FontWeight.Normal
                                     )
-                                }
-                            }
-                            IconButton(
-                                onClick = { onSpeakEntry(entry, currentTestament) },
-                                modifier = Modifier.testTag("alphabet_listen_${entry.name}")
-                            ) {
-                                when {
-                                    isLoading -> {
-                                        CircularProgressIndicator(
-                                            strokeWidth = 2.dp,
-                                            color = accent,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    }
-
-                                    isPlaying -> {
-                                        Icon(
-                                            imageVector = Icons.Filled.Stop,
-                                            contentDescription = "Parar pronúncia de ${entry.name}",
-                                            tint = accent,
-                                            modifier = Modifier.size(22.dp)
-                                        )
-                                    }
-
-                                    else -> {
-                                        Icon(
-                                            imageVector = Icons.Outlined.VolumeUp,
-                                            contentDescription = "Ouvir pronúncia de ${entry.name}",
-                                            tint = accent,
-                                            modifier = Modifier.size(22.dp)
-                                        )
-                                    }
                                 }
                             }
                         }

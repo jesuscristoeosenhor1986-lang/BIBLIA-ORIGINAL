@@ -204,7 +204,7 @@ fun ChapterPickerSheet(
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.size(8.dp))
-                    Text("Ver lista completa de livros (66)")
+                    Text("Ver lista completa de livros (${com.example.data.model.BibleCatalog.TOTAL_BOOKS})")
                 }
             }
         }

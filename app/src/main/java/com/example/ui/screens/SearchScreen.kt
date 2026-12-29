@@ -28,6 +28,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AccountTree
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AssistChip
@@ -64,14 +65,53 @@ import androidx.compose.ui.unit.sp
 import com.example.data.local.BibleWordCounter
 import com.example.data.model.BibleCatalog
 import com.example.data.model.SearchHit
+import com.example.data.model.SearchLanguageScope
 import com.example.data.model.Testament
 import com.example.data.model.WordCountSummary
 import com.example.data.model.WordMatchMode
 import com.example.ui.components.TestamentBadge
 import com.example.ui.components.testamentAccentColor
 import com.example.ui.theme.EditorialSerifFamily
+import com.example.ui.components.TransliterationLine
 import com.example.ui.theme.GreekScriptFamily
 import com.example.ui.theme.HebrewScriptFamily
+
+private data class OriginalKeyTerm(
+    val script: String,
+    val translit: String,
+    val meaningPt: String,
+    val strongCode: String
+)
+
+private val hebrewKeyTerms = listOf(
+    OriginalKeyTerm("שָׁלוֹם", "shalom", "Paz", "H7965"),
+    OriginalKeyTerm("חֶסֶד", "chesed", "Amor leal", "H2617"),
+    OriginalKeyTerm("בְּרִית", "berit", "Aliança", "H1285"),
+    OriginalKeyTerm("תּוֹרָה", "torah", "Lei / Instrução", "H8451"),
+    OriginalKeyTerm("רוּחַ", "ruach", "Espírito / Sopro", "H7307"),
+    OriginalKeyTerm("אֱמֶת", "emet", "Verdade / Fidelidade", "H571"),
+    OriginalKeyTerm("כָּבוֹד", "kavod", "Glória", "H3519"),
+    OriginalKeyTerm("קָדוֹשׁ", "qadosh", "Santo", "H6918"),
+    OriginalKeyTerm("אֱלֹהִים", "elohim", "Deus", "H430"),
+    OriginalKeyTerm("דָּבָר", "davar", "Palavra", "H1697"),
+    OriginalKeyTerm("צְדָקָה", "tsedaqah", "Justiça", "H6666"),
+    OriginalKeyTerm("לֵב", "lev", "Coração", "H3820")
+)
+
+private val greekKeyTerms = listOf(
+    OriginalKeyTerm("λόγος", "logos", "Palavra", "G3056"),
+    OriginalKeyTerm("ἀγάπη", "agapē", "Amor", "G26"),
+    OriginalKeyTerm("χάρις", "charis", "Graça", "G5485"),
+    OriginalKeyTerm("πίστις", "pistis", "Fé", "G4102"),
+    OriginalKeyTerm("πνεῦμα", "pneuma", "Espírito", "G4151"),
+    OriginalKeyTerm("εἰρήνη", "eirēnē", "Paz", "G1515"),
+    OriginalKeyTerm("δικαιοσύνη", "dikaiosynē", "Justiça", "G1343"),
+    OriginalKeyTerm("ἀλήθεια", "alētheia", "Verdade", "G225"),
+    OriginalKeyTerm("κύριος", "kyrios", "Senhor", "G2962"),
+    OriginalKeyTerm("βασιλεία", "basileia", "Reino", "G932"),
+    OriginalKeyTerm("σωτηρία", "sōtēria", "Salvação", "G4991"),
+    OriginalKeyTerm("ἐκκλησία", "ekklēsia", "Igreja", "G1577")
+)
 
 private val suggestedTerms = listOf(
     "Amor",
@@ -96,11 +136,14 @@ fun SearchScreen(
     wordMatchMode: WordMatchMode = WordMatchMode.EXACT_WORD,
     testamentFilter: Testament? = null,
     bookFilter: Int? = null,
+    languageScope: SearchLanguageScope = SearchLanguageScope.AUTO,
     isSearching: Boolean = false,
     onQueryChange: (String) -> Unit,
     onMatchModeChange: (WordMatchMode) -> Unit = {},
+    onLanguageScopeChange: (SearchLanguageScope) -> Unit = {},
     onTestamentFilterChange: (Testament?) -> Unit = {},
     onBookFilterChange: (Int?) -> Unit = {},
+    onOpenThematicConcordance: () -> Unit = {},
     onOpenVerse: (String, String) -> Unit
 ) {
     var showFullRankingSheet by remember { mutableStateOf(false) }
@@ -109,6 +152,10 @@ fun SearchScreen(
     val isStrongQuery = parsedStrong != null
     val normalizedQuery = remember(query) { BibleWordCounter.normalize(query.trim()) }
     val isOriginalScriptQuery = remember(query) { BibleWordCounter.isOriginalScriptText(query.trim()) }
+    val isGreekMode = languageScope == SearchLanguageScope.GREEK_NT
+    val isHebrewMode = languageScope == SearchLanguageScope.HEBREW_OT
+    val isGreekScript = remember(query) { BibleWordCounter.isGreekScriptText(query.trim()) }
+    val isHebrewScript = remember(query) { BibleWordCounter.isHebrewScriptText(query.trim()) }
     val wholeWord = wordMatchMode == WordMatchMode.EXACT_WORD
     val filteredBookName = remember(bookFilter) { bookFilter?.let { BibleCatalog.getBook(it)?.namePt } }
 
@@ -149,7 +196,13 @@ fun SearchScreen(
                             .fillMaxWidth()
                             .testTag("search_input"),
                         placeholder = {
-                            Text("Palavra, transliteração ou Strong (ex: H7965)")
+                            Text(
+                                when {
+                                    isHebrewMode -> "Hebraico (ex.: שָׁלוֹם, shalom, chesed ou H7965)"
+                                    isGreekMode -> "Grego (ex.: λόγος, logos, agape ou G3056)"
+                                    else -> "Português, hebraico, grego ou Strong (H7965/G3056)"
+                                }
+                            )
                         },
                         leadingIcon = {
                             Icon(
@@ -209,29 +262,63 @@ fun SearchScreen(
 
                         if (!isStrongQuery) {
                             FilterChip(
-                                selected = testamentFilter == null,
-                                onClick = { onTestamentFilterChange(null) },
-                                label = { Text("Toda a Bíblia") },
+                                selected = isHebrewMode,
+                                onClick = {
+                                    onLanguageScopeChange(
+                                        if (isHebrewMode) SearchLanguageScope.AUTO else SearchLanguageScope.HEBREW_OT
+                                    )
+                                },
+                                label = { Text("Hebraico (AT)") },
                                 modifier = Modifier
                                     .heightIn(min = 48.dp)
-                                    .testTag("search_filter_all")
+                                    .testTag("search_filter_hebrew")
                             )
                             FilterChip(
-                                selected = testamentFilter == Testament.OLD,
-                                onClick = { onTestamentFilterChange(Testament.OLD) },
-                                label = { Text("AT") },
+                                selected = isGreekMode,
+                                onClick = {
+                                    onLanguageScopeChange(
+                                        if (isGreekMode) SearchLanguageScope.AUTO else SearchLanguageScope.GREEK_NT
+                                    )
+                                },
+                                label = { Text("Grego (NT)") },
                                 modifier = Modifier
                                     .heightIn(min = 48.dp)
-                                    .testTag("search_filter_ot")
+                                    .testTag("search_filter_greek")
                             )
-                            FilterChip(
-                                selected = testamentFilter == Testament.NEW,
-                                onClick = { onTestamentFilterChange(Testament.NEW) },
-                                label = { Text("NT") },
-                                modifier = Modifier
-                                    .heightIn(min = 48.dp)
-                                    .testTag("search_filter_nt")
-                            )
+                            if (!isGreekMode && !isHebrewMode) {
+                                FilterChip(
+                                    selected = testamentFilter == null,
+                                    onClick = { onTestamentFilterChange(null) },
+                                    label = { Text("Toda a Bíblia") },
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("search_filter_all")
+                                )
+                                FilterChip(
+                                    selected = testamentFilter == Testament.OLD,
+                                    onClick = { onTestamentFilterChange(Testament.OLD) },
+                                    label = { Text("AT") },
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("search_filter_ot")
+                                )
+                                FilterChip(
+                                    selected = testamentFilter == Testament.NEW,
+                                    onClick = { onTestamentFilterChange(Testament.NEW) },
+                                    label = { Text("NT") },
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("search_filter_nt")
+                                )
+                                FilterChip(
+                                    selected = testamentFilter == Testament.APOCRYPHA,
+                                    onClick = { onTestamentFilterChange(Testament.APOCRYPHA) },
+                                    label = { Text("Apócrifos") },
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("search_filter_apocrypha")
+                                )
+                            }
                         } else {
                             val strongTestamentLabel = if (parsedStrong?.first == true) {
                                 "Strong Hebraico · AT"
@@ -272,10 +359,48 @@ fun SearchScreen(
                             )
                         }
                     }
+
+                    Spacer(modifier = Modifier.height(4.dp))
+                    AssistChip(
+                        onClick = onOpenThematicConcordance,
+                        label = { Text("Concordância Temática & Paralelos") },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Outlined.AccountTree,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("search_open_thematic_concordance")
+                    )
                 }
             }
 
             if (query.isBlank()) {
+                if (isHebrewMode) {
+                    item(key = "hebrew_suggestions") {
+                        OriginalKeyTermsSection(
+                            title = "Palavras hebraicas chave (Antigo Testamento)",
+                            subtitle = "Toque em um termo para pesquisar todas as formas (com prefixos e sufixos) nos 39 livros do Antigo Testamento via código Strong.",
+                            terms = hebrewKeyTerms,
+                            isHebrew = true,
+                            onSelectTerm = { term -> onQueryChange(term.strongCode) }
+                        )
+                    }
+                }
+                if (isGreekMode) {
+                    item(key = "greek_suggestions") {
+                        OriginalKeyTermsSection(
+                            title = "Palavras gregas chave (Novo Testamento)",
+                            subtitle = "Toque em um termo para pesquisar todas as flexões dessa palavra nos 27 livros do Novo Testamento via código Strong.",
+                            terms = greekKeyTerms,
+                            isHebrew = false,
+                            onSelectTerm = { term -> onQueryChange(term.strongCode) }
+                        )
+                    }
+                }
                 item(key = "suggestions") {
                     Column(
                         modifier = Modifier
@@ -289,7 +414,7 @@ fun SearchScreen(
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Digite qualquer palavra em português, termo original ou código Strong para ver o total de ocorrências, divisão AT/NT e ranking por livro.",
+                            text = "Digite qualquer palavra em português, termo original (hebraico ou grego) ou código Strong para ver o total de ocorrências, divisão AT/NT e ranking por livro.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -310,6 +435,30 @@ fun SearchScreen(
                         }
                     }
                 }
+                if (!isHebrewMode) {
+                    item(key = "hebrew_suggestions") {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        OriginalKeyTermsSection(
+                            title = "Palavras hebraicas chave (Antigo Testamento)",
+                            subtitle = "Toque em um termo para pesquisar todas as formas (com prefixos e sufixos) nos 39 livros do Antigo Testamento via código Strong.",
+                            terms = hebrewKeyTerms,
+                            isHebrew = true,
+                            onSelectTerm = { term -> onQueryChange(term.strongCode) }
+                        )
+                    }
+                }
+                if (!isGreekMode) {
+                    item(key = "greek_suggestions") {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        OriginalKeyTermsSection(
+                            title = "Palavras gregas chave (Novo Testamento)",
+                            subtitle = "Toque em um termo para pesquisar todas as flexões dessa palavra nos 27 livros do Novo Testamento via código Strong.",
+                            terms = greekKeyTerms,
+                            isHebrew = false,
+                            onSelectTerm = { term -> onQueryChange(term.strongCode) }
+                        )
+                    }
+                }
             } else if (isSearching) {
                 item(key = "loading") {
                     Row(
@@ -325,7 +474,11 @@ fun SearchScreen(
                         )
                         Spacer(modifier = Modifier.size(12.dp))
                         Text(
-                            text = "Contando ocorrências em toda a Bíblia...",
+                            text = when {
+                                isHebrewMode || isHebrewScript -> "Pesquisando palavras hebraicas nos 39 livros do AT..."
+                                isGreekMode || isGreekScript -> "Pesquisando palavras gregas nos 27 livros do NT..."
+                                else -> "Contando ocorrências em toda a Bíblia..."
+                            },
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -353,10 +506,15 @@ fun SearchScreen(
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = if (wordMatchMode == WordMatchMode.EXACT_WORD && !isStrongQuery) {
-                                "Não encontramos a palavra exata “${query.trim()}”. Tente incluir trechos para achar palavras derivadas (ex.: amor, amores, amoroso)."
-                            } else {
-                                "Tente buscar por outra palavra em português, transliteração (ex: logos, shalom) ou código Strong (ex: H7965, G3056)."
+                            text = when {
+                                isHebrewMode || isHebrewScript ->
+                                    "Não encontramos “${query.trim()}” nos 39 livros do Antigo Testamento. Tente em hebraico (ex.: שָׁלוֹם, חֶסֶד), transliteração (ex.: shalom, chesed, torah) ou código Strong (ex.: H7965)."
+                                isGreekMode || isGreekScript ->
+                                    "Não encontramos “${query.trim()}” nos 27 livros do Novo Testamento. Tente em grego (ex.: λόγος, ἀγάπη), transliteração (ex.: logos, agape, charis) ou código Strong (ex.: G3056)."
+                                wordMatchMode == WordMatchMode.EXACT_WORD && !isStrongQuery ->
+                                    "Não encontramos a palavra exata “${query.trim()}”. Tente incluir trechos para achar palavras derivadas ou com prefixos (ex.: amor/amores ou shalom/beshalom)."
+                                else ->
+                                    "Tente buscar por outra palavra em português, hebraico (ex.: שָׁלוֹם, shalom), grego (ex.: λόγος, logos) ou código Strong (ex.: H7965, G3056)."
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -398,6 +556,7 @@ fun SearchScreen(
                         if (filteredBookName != null) append(" em $filteredBookName")
                         else if (testamentFilter == Testament.OLD) append(" no AT")
                         else if (testamentFilter == Testament.NEW) append(" no NT")
+                        else if (testamentFilter == Testament.APOCRYPHA) append(" nos Apócrifos")
                     }
                     val countLabel = if (totalMatches > results.size) {
                         "${formatNumberPt(totalMatches)} versículos$filterNote (exibindo os ${results.size} primeiros)"
@@ -413,6 +572,11 @@ fun SearchScreen(
 
                 items(items = results, key = { it.verse.id }) { hit ->
                     val accent = testamentAccentColor(hit.passage.testament)
+                    val isOriginalOrStrongHit = isOriginalScriptQuery ||
+                        isStrongQuery ||
+                        hit.matchReason.startsWith("Hebraico") ||
+                        hit.matchReason.startsWith("Grego") ||
+                        hit.matchReason.startsWith("Strong")
                     val highlightedOriginal = remember(
                         hit.verse.originalText,
                         hit.highlightedOriginalTerms,
@@ -433,13 +597,12 @@ fun SearchScreen(
                     val highlightedPt = remember(
                         hit.verse.ptBrText,
                         normalizedQuery,
-                        isStrongQuery,
-                        isOriginalScriptQuery,
+                        isOriginalOrStrongHit,
                         wholeWord,
                         ptHighlightBg,
                         ptHighlightFg
                     ) {
-                        if (!isStrongQuery && !isOriginalScriptQuery && normalizedQuery.isNotEmpty()) {
+                        if (!isOriginalOrStrongHit && normalizedQuery.isNotEmpty()) {
                             buildHighlightedText(
                                 text = hit.verse.ptBrText,
                                 normalizedQuery = normalizedQuery,
@@ -535,12 +698,11 @@ fun SearchScreen(
                             }
                             if (hit.verse.transliteration.isNotBlank()) {
                                 Spacer(modifier = Modifier.height(4.dp))
-                                Text(
+                                TransliterationLine(
                                     text = hit.verse.transliteration,
-                                    fontFamily = GreekScriptFamily,
-                                    fontStyle = FontStyle.Italic,
-                                    fontSize = 13.5.sp,
-                                    color = accent
+                                    color = accent,
+                                    fontSize = 14.sp,
+                                    lineHeight = 20.sp
                                 )
                             }
                             Spacer(modifier = Modifier.height(6.dp))
@@ -633,3 +795,84 @@ private fun buildHighlightedOriginalText(
     }
     return AnnotatedString(originalText)
 }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun OriginalKeyTermsSection(
+    title: String,
+    subtitle: String,
+    terms: List<OriginalKeyTerm>,
+    isHebrew: Boolean,
+    onSelectTerm: (OriginalKeyTerm) -> Unit
+) {
+    val scriptFamily = if (isHebrew) HebrewScriptFamily else GreekScriptFamily
+    val tagPrefix = if (isHebrew) "hebrew_suggestion_" else "greek_suggestion_"
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp)
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(modifier = Modifier.height(10.dp))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            terms.forEach { term ->
+                Surface(
+                    onClick = { onSelectTerm(term) },
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("$tagPrefix${term.strongCode}")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            CompositionLocalProvider(
+                                LocalLayoutDirection provides if (isHebrew) LayoutDirection.Rtl else LayoutDirection.Ltr
+                            ) {
+                                Text(
+                                    text = term.script,
+                                    fontFamily = scriptFamily,
+                                    fontSize = if (isHebrew) 17.sp else 15.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            Text(
+                                text = "· ${term.translit}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontStyle = FontStyle.Italic),
+                                color = MaterialTheme.colorScheme.secondary
+                            )
+                        }
+                        Text(
+                            text = "${term.meaningPt} · ${term.strongCode}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+

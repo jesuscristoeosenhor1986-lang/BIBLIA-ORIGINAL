@@ -2,7 +2,9 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -33,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontStyle
@@ -48,6 +51,7 @@ import com.example.ui.components.TestamentBadge
 import com.example.ui.components.highlightColorValue
 import com.example.ui.components.testamentAccentColor
 import com.example.ui.theme.EditorialSerifFamily
+import com.example.ui.components.TransliterationLine
 import com.example.ui.theme.GreekScriptFamily
 import com.example.ui.theme.HebrewScriptFamily
 
@@ -87,7 +91,9 @@ fun BookmarksScreen(
                     )
                     Spacer(modifier = Modifier.height(12.dp))
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         FilterChip(
@@ -107,6 +113,12 @@ fun BookmarksScreen(
                             onClick = { onSelectFilter(Testament.NEW) },
                             label = { Text("NT (Grego)") },
                             modifier = Modifier.testTag("bookmarks_filter_nt")
+                        )
+                        FilterChip(
+                            selected = selectedFilter == Testament.APOCRYPHA,
+                            onClick = { onSelectFilter(Testament.APOCRYPHA) },
+                            label = { Text("Apócrifos (LXX)") },
+                            modifier = Modifier.testTag("bookmarks_filter_apocrypha")
                         )
                     }
                 }
@@ -157,18 +169,17 @@ fun BookmarksScreen(
                             ?: MaterialTheme.colorScheme.surface,
                         border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.outlineVariant)
                     ) {
-                        Row(modifier = Modifier.height(IntrinsicSize.Min)) {
-                            Box(
-                                modifier = Modifier
-                                    .width(4.dp)
-                                    .fillMaxHeight()
-                                    .background(stripeColor)
-                            )
-                            Column(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 14.dp)
-                            ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .drawBehind {
+                                    drawRect(
+                                        color = stripeColor,
+                                        size = androidx.compose.ui.geometry.Size(4.dp.toPx(), size.height)
+                                    )
+                                }
+                                .padding(start = 18.dp, end = 6.dp, top = 8.dp, bottom = 14.dp)
+                        ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -219,12 +230,11 @@ fun BookmarksScreen(
                                     )
                                 }
                                 Spacer(modifier = Modifier.height(4.dp))
-                                Text(
+                                TransliterationLine(
                                     text = entry.verse.transliteration,
-                                    fontFamily = GreekScriptFamily,
-                                    fontStyle = FontStyle.Italic,
-                                    fontSize = 13.5.sp,
                                     color = accent,
+                                    fontSize = 14.sp,
+                                    lineHeight = 20.sp,
                                     modifier = Modifier.padding(end = 10.dp)
                                 )
                                 Spacer(modifier = Modifier.height(6.dp))
@@ -236,7 +246,6 @@ fun BookmarksScreen(
                                     color = MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.padding(end = 10.dp)
                                 )
-                            }
                         }
                     }
                 }
