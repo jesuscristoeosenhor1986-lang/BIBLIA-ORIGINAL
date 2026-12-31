@@ -48,4 +48,44 @@ class AuthAndAdminModelsTest {
         assertEquals(listOf("1"), base.copy(selectedFilter = AdminUserFilter.ADMINS).filteredUsers.map { it.userId })
         assertEquals(listOf("2"), base.copy(searchQuery = "norte").filteredUsers.map { it.userId })
     }
+
+    @Test
+    fun `blocked secondary admin loses entry and admin privileges while bootstrap stays active`() {
+        val blockedAdmin = UserProfile(
+            userId = "sec-1",
+            email = "secondary@test.com",
+            role = UserRole.ADMIN,
+            status = AccessStatus.BLOCKED
+        )
+        val bootstrapAdmin = UserProfile(
+            userId = "boot-1",
+            email = "erivaldosantosbacelar@gmail.com",
+            role = UserRole.USER,
+            status = AccessStatus.PENDING
+        )
+
+        assertFalse(blockedAdmin.canEnterApp)
+        assertFalse(blockedAdmin.hasAdminPrivilege)
+        assertTrue(bootstrapAdmin.canEnterApp)
+        assertTrue(bootstrapAdmin.hasAdminPrivilege)
+    }
+
+    @Test
+    fun `admin panel normalizes status values and tracks multiple busy users independently`() {
+        val users = listOf(
+            UserProfile(userId = "u1", displayName = "Alice", email = "alice@test.com", role = " ADMIN ", status = " ACTIVE "),
+            UserProfile(userId = "u2", displayName = "Bob", email = "bob@test.com", role = "user", status = "unknown"),
+            UserProfile(userId = "u3", displayName = "Clara", email = "clara@test.com", role = "admin", status = "blocked")
+        )
+        val state = AdminPanelUiState(users = users, busyUserIds = setOf("u1", "u2"))
+
+        assertEquals(1, state.activeCount)
+        assertEquals(1, state.pendingCount)
+        assertEquals(1, state.blockedCount)
+        assertEquals(1, state.adminCount)
+        assertEquals(users.size, state.activeCount + state.pendingCount + state.blockedCount)
+        assertTrue("u1" in state.busyUserIds)
+        assertTrue("u2" in state.busyUserIds)
+        assertFalse("u3" in state.busyUserIds)
+    }
 }

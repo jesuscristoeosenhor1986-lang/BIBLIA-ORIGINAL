@@ -315,22 +315,26 @@ class GeminiStudyService {
     private val schoolsExegesisSchema = Schema.obj(
         properties = mapOf(
             "generalConsensusPt" to Schema.string(description = "Síntese imparcial do consenso histórico-gramatical amplamente aceito pela academia sobre o versículo"),
-            "hermeneuticalNotePt" to Schema.string(description = "Principal questão linguística, contextual ou teológica que origina leituras divergentes entre escolas"),
+            "hermeneuticalNotePt" to Schema.string(description = "Principal questão crítica, linguística, hermenêutica ou teológica que origina leituras divergentes entre escolas"),
             "eschatologicalRelevancePt" to Schema.string(description = "Explicação honesta se o versículo tem relevância escatológica direta, indireta ou mínima"),
             "perspectives" to Schema.array(
-                description = "Leituras de 7 a 12 escolas realmente pertinentes ao versículo (teológicas, escatológicas, acadêmicas/histórico-literárias e judaicas/2º Templo)",
+                description = "Leituras de 8 a 14 escolas pertinentes ao versículo cobrindo escolas teológicas, hermenêuticas, de análise crítica, escatológicas e tradições judaicas/2º Templo",
                 items = Schema.obj(
                     properties = mapOf(
-                        "schoolName" to Schema.string(description = "Nome claro da escola ou corrente (ex: Reformada / Pactual, Arminiana / Wesleyana, Luterana, Católica Romana, Ortodoxa Oriental, Pentecostal / Carismática, Pré-milenismo Histórico, Pré-milenismo Dispensacionalista, Amilenismo, Pós-milenismo, Preterismo Parcial, Idealismo, Crítica Histórico-Literária, Tradição Judaica / 2º Templo)"),
+                        "schoolName" to Schema.string(description = "Nome claro da escola ou corrente (ex: Reformada / Pactual, Arminiana / Wesleyana, Luterana, Católica Romana, Ortodoxa Oriental, Pentecostal / Carismática, Batista / Anabatista, Dispensacionalista, Neo-Ortodoxa / Barthiana, Teologia da Libertação, Histórico-Gramatical, Canônica, Interpretação Teológica das Escrituras [TIS], Crítica Textual, Crítica das Fontes/Formas/Redação, Crítica Literária/Narrativa, Crítica Sócio-Retórica, Pré-milenismo Histórico, Pré-milenismo Dispensacionalista, Amilenismo, Pós-milenismo, Preterismo Parcial / Idealismo, Exegese Rabínica / PaRDeS, Nova Perspectiva sobre Paulo)"),
                         "category" to Schema.enumeration(
-                            values = listOf("Teológica", "Escatológica", "Acadêmica / Geral", "Judaica / 2º Templo"),
+                            values = listOf("Teológica", "Hermenêutica", "Análise Crítica", "Escatológica", "Judaica / 2º Templo"),
                             description = "Categoria da escola"
                         ),
                         "stanceSummaryPt" to Schema.string(description = "Resumo objetivo e fiel (2 a 3 frases) de como esta escola interpreta o versículo"),
-                        "textualBasisPt" to Schema.string(description = "Argumento exegético e base textual/contextual que sustenta esta leitura"),
-                        "keyRepresentativesPt" to Schema.string(description = "Teólogos, comentaristas ou tradições clássicas associadas (nunca invente citações literais; cite apenas nomes amplamente consolidados ou string vazia)"),
+                        "criticalAnalysisPt" to Schema.string(description = "Análise crítica própria desta escola (crítica textual, fontes, forma, redação, literária, retórica ou sócio-histórica)"),
+                        "textualBasisPt" to Schema.string(description = "Exegese e base textual/gramatical no original (hebraico/aramaico ou grego) que sustenta esta leitura"),
+                        "hermeneuticsPt" to Schema.string(description = "Chave hermenêutica e pressupostos interpretativos utilizados pela escola neste versículo"),
+                        "theologyNotePt" to Schema.string(description = "Conclusão ou ênfase teológica derivada pela escola a partir do texto"),
+                        "keyRepresentativesPt" to Schema.string(description = "Teólogos, exegetas ou tradições clássicas associadas (nunca invente citações literais; cite apenas nomes amplamente consolidados ou string vazia)"),
                         "critiqueOrTensionPt" to Schema.string(description = "Principal objeção ou tensão levantada por outras escolas em relação a esta interpretação")
-                    )
+                    ),
+                    optionalProperties = listOf("criticalAnalysisPt", "hermeneuticsPt", "theologyNotePt")
                 )
             ),
             "convergenceSummaryPt" to Schema.string(description = "Síntese comparativa neutra apontando convergências essenciais e divergências legítimas sem viés denominacional")
@@ -343,14 +347,16 @@ class GeminiStudyService {
             systemInstruction = content {
                 text(
                     """
-                    Você é um historiador da interpretação bíblica e teólogo comparativista sênior (nível PhD), rigorosamente imparcial e respeitoso a todas as tradições cristãs, judaicas e acadêmicas.
-                    Sua missão é apresentar a EXEGESE COMPARADA de um versículo sob o ponto de vista das principais escolas teológicas, escatológicas, histórico-literárias/críticas e tradições judaicas pertinentes — sempre ancorado no texto original (hebraico/aramaico ou grego).
+                    Você é um historiador da interpretação bíblica, exegeta e teólogo comparativista sênior (nível PhD), rigorosamente imparcial e respeitoso a todas as tradições cristãs, judaicas e acadêmicas.
+                    Sua missão é apresentar a ANÁLISE COMPARADA de um versículo sob o ponto de vista das ESCOLAS TEOLÓGICAS EM GERAL, integrando os 4 eixos: (1) Análise Crítica, (2) Exegese no original, (3) Hermenêutica e (4) Síntese Teológica.
                     Regras obrigatórias:
                     - Escreva 100% em Português do Brasil com linguagem clara, acadêmica e acessível.
                     - Nunca favoreça ou caricature nenhuma escola: apresente cada posição com sua melhor argumentação ("steel-man") e suas tensões reais apontadas pelas demais.
-                    - Cubra escolas teológicas relevantes (ex.: Reformada/Pactual, Arminiana/Wesleyana, Luterana, Católica Romana, Ortodoxa Oriental, Pentecostal/Carismática, Dispensacionalista) conforme pertinência ao versículo.
-                    - Cubra escolas escatológicas (ex.: Pré-milenismo Histórico, Pré-milenismo Dispensacionalista, Amilenismo, Pós-milenismo, Preterismo Parcial, Idealismo) de forma proporcional à relevância escatológica do texto. Se o versículo não for diretamente escatológico, declare isso claramente em eschatologicalRelevancePt e mostre apenas leituras escatológicas realmente pertinentes ou gerais.
-                    - Inclua ao menos uma leitura acadêmica/geral (ex.: Crítica Histórico-Literária / Teologia Bíblica Redentivo-Histórica) e, quando pertinente, tradição judaica (ex.: exegese rabínica/Targum no AT; 2º Templo / Nova Perspectiva no NT).
+                    - Cubra escolas confessionais/teológicas (Reformada/Pactual, Arminiana/Wesleyana, Luterana, Católica Romana, Ortodoxa Oriental, Pentecostal/Carismática, Batista/Anabatista, Dispensacionalista, Anglicana, Neo-Ortodoxa, Teologia da Libertação, Liberal Clássica) conforme pertinência.
+                    - Cubra escolas de Hermenêutica (Histórico-Gramatical, Alegórica/Alexandrina, Antioquena, Canônica, TIS, Atos de Fala, Existencial).
+                    - Cubra métodos de Análise Crítica (Crítica Textual, Fontes, Formas, Redação, Literária/Narrativa, Sócio-Retórica, Feminista/Pós-Colonial) com honestidade acadêmica — nunca invente variantes ou manuscritos.
+                    - Cubra escolas Escatológicas (Pré-milenismo Histórico/Dispensacionalista, Amilenismo, Pós-milenismo, Preterismo Parcial, Idealismo) de forma proporcional à relevância escatológica do texto.
+                    - Inclua tradição Judaica / 2º Templo (Rabínica/PaRDeS, Targum, Qumran/Pesher ou Nova Perspectiva sobre Paulo) quando pertinente.
                     - Nunca invente livros, citações diretas ou variantes textuais.
                     """.trimIndent()
                 )
@@ -846,9 +852,9 @@ class GeminiStudyService {
 
     suspend fun analyzeExegesisBySchools(
         passage: Passage,
-        verse: Verse
+        verse: Verse,
+        lens: SchoolsAnalysisLens = SchoolsAnalysisLens.ALL
     ): SchoolsExegesis {
-        val isOldTestament = passage.testament == Testament.OLD
         val languageName = when (passage.testament) {
             Testament.OLD -> "Hebraico/Aramaico Bíblico (Antigo Testamento)"
             Testament.NEW -> "Grego Koinê (Novo Testamento)"
@@ -862,8 +868,22 @@ class GeminiStudyService {
                 "${w.original} [${w.transliteration}$code]: ${w.ptGloss}"
             }
 
+        val lensInstruction = when (lens) {
+            SchoolsAnalysisLens.ALL ->
+                "Equilibre de 9 a 14 perspectivas cobrindo as categorias \"Teológica\", \"Hermenêutica\", \"Análise Crítica\", \"Escatológica\" e \"Judaica / 2º Templo\", preenchendo em cada escola os 4 eixos: criticalAnalysisPt, textualBasisPt (exegese), hermeneuticsPt e theologyNotePt."
+            SchoolsAnalysisLens.CRITICAL ->
+                "Foque prioritariamente em ANÁLISE CRÍTICA (Crítica Textual, Fontes, Formas, Redação, Literária/Narrativa, Sócio-Retórica, Pós-Colonial/Feminista e comparações com tradições confessionais), detalhando especialmente criticalAnalysisPt."
+            SchoolsAnalysisLens.EXEGESIS ->
+                "Foque prioritariamente em EXEGESE NO ORIGINAL (hebraico/aramaico ou grego), mostrando como diferentes escolas (Histórico-Gramatical, Reformada, Arminiana, Luterana, Católica, Ortodoxa, Pentecostal, Judaica/2º Templo e Crítica Literária) lêem léxico, morfologia e sintaxe — detalhando especialmente textualBasisPt."
+            SchoolsAnalysisLens.HERMENEUTICS ->
+                "Foque prioritariamente em ESCOLAS DE HERMENÊUTICA (Histórico-Gramatical, Alexandrina/Alegórica, Antioquena/Theoria, Canônica, TIS, Atos de Fala, Existencial, PaRDeS e Libertação), detalhando especialmente hermeneuticsPt e os pressupostos de cada método."
+            SchoolsAnalysisLens.THEOLOGY ->
+                "Foque prioritariamente em ESCOLAS TEOLÓGICAS E ESCATOLÓGICAS (Reformada, Arminiana/Wesleyana, Luterana, Católica, Ortodoxa, Pentecostal, Batista/Anabatista, Dispensacionalista, Neo-Ortodoxa, Libertação e Escatologia), detalhando especialmente theologyNotePt."
+        }
+
         val prompt = buildString {
-            appendLine("Faça uma exegese comparada e imparcial deste versículo sob o ponto de vista das principais ESCOLAS TEOLÓGICAS, ESCATOLÓGICAS, ACADÊMICAS/GERAIS e JUDAICAS.")
+            appendLine("Faça uma análise comparada e imparcial deste versículo sob as ESCOLAS TEOLÓGICAS EM GERAL (análise crítica, exegese, hermenêutica e teológica).")
+            appendLine("Eixo selecionado pelo leitor: ${lens.label} — ${lens.description}")
             appendLine("Referência: ${passage.bookNamePt} ${passage.chapter}:${verse.number}")
             appendLine("Seção canônica: ${passage.section.label}")
             appendLine("Idioma original: $languageName")
@@ -878,7 +898,8 @@ class GeminiStudyService {
                 appendLine("Termos principais do versículo: $wordsDump")
             }
             appendLine()
-            appendLine("Inclua de 7 a 12 perspectivas realmente relevantes ao versículo, equilibrando as categorias \"Teológica\", \"Escatológica\", \"Acadêmica / Geral\" e \"Judaica / 2º Templo\" (quando pertinente). Se o versículo não tratar diretamente de escatologia, explique com transparência em eschatologicalRelevancePt e inclua ao menos 1–2 notas escatológicas indiretas ou histórico-redentivas.")
+            appendLine(lensInstruction)
+            appendLine("Se o versículo não tratar diretamente de escatologia, explique com transparência em eschatologicalRelevancePt.")
         }
 
         val jsonString = runWithFallback(
@@ -895,7 +916,7 @@ class GeminiStudyService {
         }
 
         if (jsonString.isBlank()) {
-            throw IllegalStateException("Resposta vazia ao gerar exegese por escolas teológicas e escatológicas.")
+            throw IllegalStateException("Resposta vazia ao gerar análise por escolas teológicas.")
         }
 
         val json = JSONObject(jsonString)
@@ -914,7 +935,10 @@ class GeminiStudyService {
                         stanceSummaryPt = stance,
                         textualBasisPt = obj.optString("textualBasisPt", "").trim(),
                         keyRepresentativesPt = obj.optString("keyRepresentativesPt", "").trim(),
-                        critiqueOrTensionPt = obj.optString("critiqueOrTensionPt", "").trim()
+                        critiqueOrTensionPt = obj.optString("critiqueOrTensionPt", "").trim(),
+                        criticalAnalysisPt = obj.optString("criticalAnalysisPt", "").trim(),
+                        hermeneuticsPt = obj.optString("hermeneuticsPt", "").trim(),
+                        theologyNotePt = obj.optString("theologyNotePt", "").trim()
                     )
                 )
             }
@@ -930,7 +954,8 @@ class GeminiStudyService {
             hermeneuticalNotePt = json.optString("hermeneuticalNotePt", "").trim(),
             eschatologicalRelevancePt = json.optString("eschatologicalRelevancePt", "").trim(),
             perspectives = perspectives,
-            convergenceSummaryPt = json.optString("convergenceSummaryPt", "").trim()
+            convergenceSummaryPt = json.optString("convergenceSummaryPt", "").trim(),
+            lens = lens
         )
     }
 
@@ -985,7 +1010,7 @@ class GeminiStudyService {
     suspend fun translateChapterToPtBr(
         passage: Passage,
         existing: Map<Int, String> = emptyMap(),
-        onProgress: (translated: Int, total: Int, partialMap: Map<Int, String>) -> Unit = { _, _, _ -> }
+        onProgress: suspend (translated: Int, total: Int, partialMap: Map<Int, String>) -> Unit = { _, _, _ -> }
     ): Map<Int, String> {
         val result = existing.toMutableMap()
         val pending = passage.verses.filter { v ->

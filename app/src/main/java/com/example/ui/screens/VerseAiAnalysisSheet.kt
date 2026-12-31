@@ -51,6 +51,7 @@ import com.example.R
 import com.example.data.model.Passage
 import com.example.data.model.Testament
 import com.example.data.model.Verse
+import com.example.data.remote.SchoolsAnalysisLens
 import com.example.data.remote.VerseAnalysisFocus
 import com.example.ui.VerseAnalysisUiState
 import com.example.ui.components.AiFormattedText
@@ -69,7 +70,10 @@ fun VerseAiAnalysisSheet(
     verse: Verse,
     selectedFocus: VerseAnalysisFocus,
     analysisState: VerseAnalysisUiState,
+    activeSchoolsLens: SchoolsAnalysisLens = SchoolsAnalysisLens.ALL,
     onSelectFocus: (VerseAnalysisFocus) -> Unit,
+    onSelectSchoolsLens: (SchoolsAnalysisLens) -> Unit = {},
+    onOpenSchoolsCatalog: (() -> Unit)? = null,
     onRetry: () -> Unit,
     onDismiss: () -> Unit,
     onCopied: () -> Unit
@@ -189,7 +193,7 @@ fun VerseAiAnalysisSheet(
                     Text(
                         text = when {
                             selectedFocus == VerseAnalysisFocus.THEOLOGICAL_SCHOOLS ->
-                                "Visão comparativa neutra: Consenso · Escolas Teológicas · Escolas Escatológicas · Acadêmica/Geral · Judaica/2º Templo"
+                                "4 eixos: Análise Crítica · Exegese · Hermenêutica · Teológica (Escolas confessionais, críticas, hermenêuticas, escatológicas e judaicas)"
                             selectedFocus == VerseAnalysisFocus.BY_WORD_CLASS ->
                                 "Organização: Verbos · Substantivos · Adjetivos · Pronomes · Preposições/Conjunções · Partículas → Intenção do Autor"
                             passage.testament == Testament.OLD ->
@@ -203,6 +207,23 @@ fun VerseAiAnalysisSheet(
                         color = accent,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
                     )
+                }
+                if (selectedFocus == VerseAnalysisFocus.THEOLOGICAL_SCHOOLS && onOpenSchoolsCatalog != null) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    androidx.compose.material3.TextButton(
+                        onClick = {
+                            onDismiss()
+                            onOpenSchoolsCatalog()
+                        },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("open_schools_catalog_from_sheet")
+                    ) {
+                        Text(
+                            text = "Ver guia completo das escolas teológicas (offline) →",
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
                 }
             }
 
@@ -347,6 +368,8 @@ fun VerseAiAnalysisSheet(
                         SchoolsExegesisView(
                             exegesis = analysisState.exegesis,
                             accentColor = accent,
+                            activeLens = activeSchoolsLens,
+                            onSelectLens = onSelectSchoolsLens,
                             modifier = Modifier.testTag("ai_verse_analysis_content")
                         )
                     }

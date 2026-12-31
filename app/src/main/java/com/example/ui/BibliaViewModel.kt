@@ -43,15 +43,21 @@ import com.example.data.remote.AiChatTurn
 import com.example.data.remote.AudioPlaybackState
 import com.example.data.remote.AudioStatus
 import com.example.data.remote.BibleAudioPlayer
+import com.example.data.model.EbdExegeticalLesson
 import com.example.data.remote.BibleTranslationsService
+import com.example.data.remote.EbdSourceUpdater
 import com.example.data.remote.GeminiStudyService
 import com.example.data.remote.LexiconEntryPtBr
+import com.example.data.remote.SchoolsAnalysisLens
 import com.example.data.remote.SchoolsExegesis
 import com.example.data.remote.SpeechLanguage
 import com.example.data.remote.SpeechRequest
 import com.example.data.remote.StructuredExegesis
 import com.example.data.remote.VerseAnalysisFocus
 import com.example.data.repository.ScriptureRepository
+import com.example.ui.screens.EbdLessonFullTextState
+import com.example.ui.screens.EbdLoadedVerse
+import com.example.ui.screens.EbdSourceUiState
 import com.example.ui.theme.ReaderThemeMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -195,6 +201,9 @@ class BibliaViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _verseAnalysisFocus = MutableStateFlow(VerseAnalysisFocus.BY_WORD_CLASS)
     val verseAnalysisFocus: StateFlow<VerseAnalysisFocus> = _verseAnalysisFocus.asStateFlow()
+
+    private val _schoolsAnalysisLens = MutableStateFlow(SchoolsAnalysisLens.ALL)
+    val schoolsAnalysisLens: StateFlow<SchoolsAnalysisLens> = _schoolsAnalysisLens.asStateFlow()
 
     private val _chapterCulturalState = MutableStateFlow<VerseAnalysisUiState>(VerseAnalysisUiState.Idle)
     val chapterCulturalState: StateFlow<VerseAnalysisUiState> = _chapterCulturalState.asStateFlow()
@@ -453,10 +462,15 @@ class BibliaViewModel(application: Application) : AndroidViewModel(application) 
     fun analyzeVerse(
         passage: Passage,
         verse: Verse,
-        focus: VerseAnalysisFocus = _verseAnalysisFocus.value
+        focus: VerseAnalysisFocus = _verseAnalysisFocus.value,
+        schoolsLens: SchoolsAnalysisLens = _schoolsAnalysisLens.value
     ) {
         verseAnalysisJob?.cancel()
         _verseAnalysisFocus.value = focus
+        if (focus == VerseAnalysisFocus.THEOLOGICAL_SCHOOLS) {
+            _schoolsAnalysisLens.value = schoolsLens
+        }
+        val schoolsCacheKey = "${verse.id}:${schoolsLens.name}"
 
         if (focus == VerseAnalysisFocus.BY_WORD_CLASS) {
             exegesisByClassCache[verse.id]?.let { cached ->
@@ -464,7 +478,7 @@ class BibliaViewModel(application: Application) : AndroidViewModel(application) 
                 return
             }
         } else if (focus == VerseAnalysisFocus.THEOLOGICAL_SCHOOLS) {
-            schoolsExegesisCache[verse.id]?.let { cached ->
+            schoolsExegesisCache[schoolsCacheKey]?.let { cached ->
                 _verseAnalysisState.value = VerseAnalysisUiState.StructuredSchoolsSuccess(cached)
                 return
             }
@@ -486,9 +500,10 @@ class BibliaViewModel(application: Application) : AndroidViewModel(application) 
                     VerseAnalysisFocus.THEOLOGICAL_SCHOOLS -> {
                         val schools = geminiStudyService.analyzeExegesisBySchools(
                             passage = passage,
-                            verse = verse
+                            verse = verse,
+                            lens = schoolsLens
                         )
-                        schoolsExegesisCache[verse.id] = schools
+                        schoolsExegesisCache[schoolsCacheKey] = schools
                         _verseAnalysisState.value = VerseAnalysisUiState.StructuredSchoolsSuccess(schools)
                     }
                     else -> {
@@ -756,6 +771,18 @@ class BibliaViewModel(application: Application) : AndroidViewModel(application) 
 
     suspend fun loadFullChapter(passageId: String): Passage? = repository.loadFullChapter(passageId)
 
+    private val verseNumbersCache = mutableMapOf<Pair<Int, Int>, List<Int>>()
+
+    suspend fun getVerseNumbers(bookOrder: Int, chapter: Int): List<Int> {
+        val key = bookOrder to chapter
+        verseNumbersCache[key]?.let { if (it.isNotEmpty()) return it }
+        val loaded = repository.getVerseNumbers(bookOrder, chapter)
+        if (loaded.isNotEmpty()) {
+            verseNumbersCache[key] = loaded
+        }
+        return loaded
+    }
+
     suspend fun fetchLexiconEntryPtBr(
         word: InterlinearWord,
         testament: Testament
@@ -871,12 +898,16 @@ class BibliaViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    private var masoreticChapterJob: Job? = null
+
     fun loadMasoreticChapter(passage: Passage) {
+        masoreticChapterJob?.cancel()
         if (passage.testament != Testament.OLD || passage.bookOrder !in 1..39) {
             _masoreticChapterData.value = emptyMap()
             return
         }
-        viewModelScope.launch {
+        _masoreticChapterData.value = emptyMap()
+        masoreticChapterJob = viewModelScope.launch {
             _masoreticChapterData.value = repository.loadMasoreticChapter(passage.bookOrder, passage.chapter)
         }
     }
@@ -1137,9 +1168,7 @@ class BibliaViewModel(application: Application) : AndroidViewModel(application) 
                             )
                         }
                         if (partial.isNotEmpty()) {
-                            viewModelScope.launch {
-                                ptBrChapterCache.save(passage.bookOrder, passage.chapter, partial)
-                            }
+                            ptBrChapterCache.save(passage.bookOrder, passage.chapter, partial)
                         }
                     }
                 )
@@ -1227,12 +1256,15 @@ class BibliaViewModel(application: Application) : AndroidViewModel(application) 
     private var remoteCatalogJob: Job? = null
     private var studyDetailsJob: Job? = null
 
+    private var crossRefsJob: Job? = null
+
     fun loadCrossRefsForChapter(passage: Passage) {
+        crossRefsJob?.cancel()
+        _chapterCrossRefs.value = emptyMap()
         if (passage.bookOrder !in 1..66) {
-            _chapterCrossRefs.value = emptyMap()
             return
         }
-        viewModelScope.launch {
+        crossRefsJob = viewModelScope.launch {
             _chapterCrossRefs.value = repository.loadCrossRefsForChapter(
                 bookOrder = passage.bookOrder,
                 chapter = passage.chapter
@@ -1281,8 +1313,8 @@ class BibliaViewModel(application: Application) : AndroidViewModel(application) 
 
     fun loadActiveTranslationForChapter(passage: Passage, translationId: String) {
         activeTranslationLoadJob?.cancel()
+        _activeTranslationChapter.value = emptyMap()
         if (translationId == TranslationCatalog.PRIMARY_PT_ID) {
-            _activeTranslationChapter.value = emptyMap()
             _activeTranslationLoading.value = false
             _activeTranslationError.value = null
             return
@@ -1466,14 +1498,173 @@ class BibliaViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    private val _ebdLessonFullTextState = MutableStateFlow(EbdLessonFullTextState())
+    val ebdLessonFullTextState: StateFlow<EbdLessonFullTextState> = _ebdLessonFullTextState.asStateFlow()
+
+    private val _ebdSourceState = MutableStateFlow(EbdSourceUiState())
+    val ebdSourceState: StateFlow<EbdSourceUiState> = _ebdSourceState.asStateFlow()
+
+    private var ebdLessonLoadJob: Job? = null
+    private var ebdSourceSyncJob: Job? = null
+    private var ebdSettingsInitialized = false
+
+    fun syncEbdSourceFromPreferences(settings: ReaderSettings) {
+        if (!ebdSettingsInitialized || !_ebdSourceState.value.isRefreshing) {
+            ebdSettingsInitialized = true
+            _ebdSourceState.update { current ->
+                current.copy(
+                    activeUrl = settings.ebdSourceUrl.ifBlank { EbdSourceUpdater.DEFAULT_SOURCE_URL },
+                    lastCheckedAt = settings.ebdLastCheckedAt,
+                    lastPageTitle = settings.ebdLastPageTitle,
+                    discoveredQuarterlies = EbdSourceUpdater.decodeLinksFromJson(settings.ebdDiscoveredQuarterliesJson),
+                    discoveredLessons = EbdSourceUpdater.decodeLinksFromJson(settings.ebdDiscoveredLessonsJson)
+                )
+            }
+        }
+    }
+
+    fun loadEbdLessonVerses(lesson: EbdExegeticalLesson) {
+        ebdLessonLoadJob?.cancel()
+        ebdLessonLoadJob = viewModelScope.launch {
+            _ebdLessonFullTextState.value = EbdLessonFullTextState(isLoading = true)
+            try {
+                val chapterCache = mutableMapOf<Pair<Int, Int>, Passage?>()
+                suspend fun getChapter(bookOrder: Int, chapter: Int): Passage? {
+                    return chapterCache.getOrPut(bookOrder to chapter) {
+                        repository.loadFullChapter(BibleCatalog.chapterId(bookOrder, chapter))
+                    }
+                }
+
+                val goldenLoaded = lesson.goldenTextRef?.let { ref ->
+                    val passage = getChapter(ref.bookOrder, ref.chapter)
+                    val verse = passage?.verses?.firstOrNull { it.number == ref.startVerse }
+                    if (verse != null) {
+                        EbdLoadedVerse(
+                            bookOrder = ref.bookOrder,
+                            bookAbbrev = ref.bookAbbrev,
+                            chapter = ref.chapter,
+                            verse = verse,
+                            isHebrew = BibleCatalog.getBook(ref.bookOrder)?.testament == Testament.OLD
+                        )
+                    } else {
+                        null
+                    }
+                }
+
+                val readingLoaded = mutableListOf<EbdLoadedVerse>()
+                for (range in lesson.readingRanges) {
+                    val passage = getChapter(range.bookOrder, range.chapter) ?: continue
+                    val isHebrew = BibleCatalog.getBook(range.bookOrder)?.testament == Testament.OLD
+                    passage.verses
+                        .filter { range.contains(it.number) }
+                        .forEach { verse ->
+                            readingLoaded.add(
+                                EbdLoadedVerse(
+                                    bookOrder = range.bookOrder,
+                                    bookAbbrev = range.bookAbbrev,
+                                    chapter = range.chapter,
+                                    verse = verse,
+                                    isHebrew = isHebrew
+                                )
+                            )
+                        }
+                }
+
+                _ebdLessonFullTextState.value = EbdLessonFullTextState(
+                    isLoading = false,
+                    goldenVerse = goldenLoaded,
+                    readingVerses = readingLoaded,
+                    errorMessage = if (readingLoaded.isEmpty()) {
+                        "Não foi possível carregar os versículos offline desta lição."
+                    } else {
+                        null
+                    }
+                )
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                _ebdLessonFullTextState.value = EbdLessonFullTextState(
+                    isLoading = false,
+                    errorMessage = "Erro ao carregar texto bíblico: ${e.message ?: "tente novamente."}"
+                )
+            }
+        }
+    }
+
+    fun refreshEbdSource(rawUrl: String) {
+        ebdSourceSyncJob?.cancel()
+        ebdSourceSyncJob = viewModelScope.launch {
+            val targetUrl = rawUrl.trim().ifBlank { EbdSourceUpdater.DEFAULT_SOURCE_URL }
+            _ebdSourceState.update {
+                it.copy(
+                    activeUrl = targetUrl,
+                    isRefreshing = true,
+                    statusMessage = "Consultando fonte e próximos trimestres/semestres…",
+                    errorMessage = null
+                )
+            }
+            val result = EbdSourceUpdater.fetchSource(targetUrl, checkSiteIndex = true)
+            result.fold(
+                onSuccess = { fetched ->
+                    preferences.saveEbdSourceStatus(
+                        sourceUrl = fetched.activeUrl,
+                        checkedAtMillis = fetched.checkedAtMillis,
+                        pageTitle = fetched.pageTitle,
+                        quarterliesJson = EbdSourceUpdater.encodeLinksToJson(fetched.quarterlyLinks),
+                        lessonsJson = EbdSourceUpdater.encodeLinksToJson(fetched.lessonLinks)
+                    )
+                    val summaryMsg = buildString {
+                        append("Atualizado: ${fetched.lessonLinks.size} lição(ões) e ")
+                        append("${fetched.quarterlyLinks.size} revista(s)/período(s) encontrado(s).")
+                        if (fetched.notice.isNotBlank()) append(" ${fetched.notice}")
+                    }
+                    _ebdSourceState.value = EbdSourceUiState(
+                        activeUrl = fetched.activeUrl,
+                        lastCheckedAt = fetched.checkedAtMillis,
+                        lastPageTitle = fetched.pageTitle,
+                        discoveredQuarterlies = fetched.quarterlyLinks,
+                        discoveredLessons = fetched.lessonLinks,
+                        isRefreshing = false,
+                        statusMessage = summaryMsg,
+                        errorMessage = null
+                    )
+                },
+                onFailure = { error ->
+                    _ebdSourceState.update {
+                        it.copy(
+                            isRefreshing = false,
+                            statusMessage = null,
+                            errorMessage = error.message ?: "Não foi possível atualizar a fonte agora."
+                        )
+                    }
+                }
+            )
+        }
+    }
+
+    fun resetEbdSourceToDefault() {
+        ebdSourceSyncJob?.cancel()
+        viewModelScope.launch {
+            preferences.resetEbdSourceUrl(EbdSourceUpdater.DEFAULT_SOURCE_URL)
+            _ebdSourceState.value = EbdSourceUiState(
+                activeUrl = EbdSourceUpdater.DEFAULT_SOURCE_URL,
+                statusMessage = "Link restaurado para a fonte padrão (1º Trimestre 2027 — Zacarias)."
+            )
+        }
+    }
+
     override fun onCleared() {
         super.onCleared()
         translationJob?.cancel()
+        masoreticChapterJob?.cancel()
+        crossRefsJob?.cancel()
         activeTranslationLoadJob?.cancel()
         comparisonJob?.cancel()
         remoteCatalogJob?.cancel()
         studyDetailsJob?.cancel()
         audioJob?.cancel()
+        ebdLessonLoadJob?.cancel()
+        ebdSourceSyncJob?.cancel()
         audioPlayer.release()
     }
 }

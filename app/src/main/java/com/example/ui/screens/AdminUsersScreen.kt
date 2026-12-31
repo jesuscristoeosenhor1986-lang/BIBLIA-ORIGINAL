@@ -6,6 +6,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -32,6 +34,7 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.HourglassTop
+import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.AlertDialog
@@ -53,6 +56,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -85,9 +89,14 @@ fun AdminUsersScreen(
     onSaveAdminNote: (UserProfile, String) -> Unit,
     onDeleteUser: (UserProfile) -> Unit,
     onClearFeedback: () -> Unit,
+    onRefreshUsers: () -> Unit = {},
+    onEnsureLoaded: () -> Unit = {},
     onBack: () -> Unit
 ) {
     BackHandler(onBack = onBack)
+    LaunchedEffect(Unit) {
+        onEnsureLoaded()
+    }
 
     var noteTarget by remember { mutableStateOf<UserProfile?>(null) }
     var noteDraft by remember { mutableStateOf("") }
@@ -127,6 +136,18 @@ fun AdminUsersScreen(
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "Voltar"
+                        )
+                    }
+                },
+                actions = {
+                    IconButton(
+                        onClick = onRefreshUsers,
+                        enabled = !state.isLoading,
+                        modifier = Modifier.testTag("admin_refresh_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Refresh,
+                            contentDescription = "Atualizar lista de usuários"
                         )
                     }
                 }
@@ -217,26 +238,42 @@ fun AdminUsersScreen(
                             shape = RoundedCornerShape(14.dp),
                             color = if (isError) colorScheme.errorContainer else colorScheme.tertiaryContainer
                         ) {
-                            Row(
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(horizontal = 14.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                Text(
-                                    text = state.error ?: state.feedbackMessage.orEmpty(),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (isError) colorScheme.onErrorContainer else colorScheme.onTertiaryContainer,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                IconButton(onClick = onClearFeedback) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Close,
-                                        contentDescription = "Fechar aviso",
-                                        tint = if (isError) colorScheme.onErrorContainer else colorScheme.onTertiaryContainer,
-                                        modifier = Modifier.size(18.dp)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = state.error ?: state.feedbackMessage.orEmpty(),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (isError) colorScheme.onErrorContainer else colorScheme.onTertiaryContainer,
+                                        modifier = Modifier.weight(1f)
                                     )
+                                    IconButton(onClick = onClearFeedback) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Close,
+                                            contentDescription = "Fechar aviso",
+                                            tint = if (isError) colorScheme.onErrorContainer else colorScheme.onTertiaryContainer,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                                if (isError) {
+                                    TextButton(
+                                        onClick = onRefreshUsers,
+                                        modifier = Modifier.testTag("admin_retry_button")
+                                    ) {
+                                        Text(
+                                            text = "Tentar novamente",
+                                            color = colorScheme.onErrorContainer
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -309,23 +346,45 @@ fun AdminUsersScreen(
                             color = colorScheme.surfaceContainerLow,
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(
-                                text = "Nenhum usuário encontrado para este filtro.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(20.dp)
-                            )
+                            Column(
+                                modifier = Modifier.padding(20.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    text = if (state.users.isEmpty()) {
+                                        "Nenhum usuário carregado ainda."
+                                    } else {
+                                        "Nenhum usuário encontrado para este filtro."
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colorScheme.onSurfaceVariant
+                                )
+                                OutlinedButton(
+                                    onClick = onRefreshUsers,
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("admin_empty_refresh_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Refresh,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("Atualizar lista")
+                                }
+                            }
                         }
                     }
                 } else {
-                    items(state.filteredUsers, key = { it.userId }) { user ->
+                    items(state.filteredUsers, key = { it.id.ifBlank { it.userId } }) { user ->
                         val isSelf = user.userId == currentUserId
-                        val isBootstrap = user.email.equals(BOOTSTRAP_ADMIN_EMAIL, ignoreCase = true)
+                        val isBootstrap = user.isBootstrapAdmin
                         AdminUserCard(
                             user = user,
                             isSelf = isSelf,
                             isBootstrap = isBootstrap,
-                            isBusy = state.busyUserId == user.userId,
+                            isBusy = user.userId in state.busyUserIds,
                             onApprove = { onSetUserStatus(user, AccessStatus.ACTIVE) },
                             onSetPending = { onSetUserStatus(user, AccessStatus.PENDING) },
                             onBlock = { onSetUserStatus(user, AccessStatus.BLOCKED) },
@@ -442,6 +501,7 @@ private fun AdminStatCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AdminUserCard(
     user: UserProfile,
@@ -460,10 +520,15 @@ private fun AdminUserCard(
         .split(" ")
         .filter { it.isNotBlank() }
         .take(2)
-        .joinToString("") { it.first().uppercaseChar().toString() }
-        .ifBlank { "?" }
+        .joinToString("") { token ->
+            val cp = token.codePointAt(0)
+            String(Character.toChars(cp)).uppercase()
+        }
+        .ifBlank {
+            user.email.firstOrNull()?.uppercaseChar()?.toString() ?: "?"
+        }
 
-    val (statusLabel, statusBg, statusFg) = when (user.status) {
+    val (statusLabel, statusBg, statusFg) = when (user.normalizedStatus) {
         AccessStatus.ACTIVE -> Triple("Ativo", colorScheme.tertiaryContainer, colorScheme.onTertiaryContainer)
         AccessStatus.BLOCKED -> Triple("Bloqueado", colorScheme.errorContainer, colorScheme.onErrorContainer)
         else -> Triple("Pendente", colorScheme.secondaryContainer, colorScheme.onSecondaryContainer)
@@ -488,14 +553,14 @@ private fun AdminUserCard(
             ) {
                 Surface(
                     shape = CircleShape,
-                    color = if (user.role == UserRole.ADMIN) colorScheme.primaryContainer else colorScheme.surfaceContainerHigh,
+                    color = if (user.hasAdminPrivilege) colorScheme.primaryContainer else colorScheme.surfaceContainerHigh,
                     modifier = Modifier.size(44.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Text(
                             text = initials,
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = if (user.role == UserRole.ADMIN) colorScheme.onPrimaryContainer else colorScheme.onSurface
+                            color = if (user.hasAdminPrivilege) colorScheme.onPrimaryContainer else colorScheme.onSurface
                         )
                     }
                 }
@@ -547,12 +612,12 @@ private fun AdminUserCard(
                 }
             }
 
-            if (user.role == UserRole.ADMIN || !user.churchOrGroup.isNullOrBlank()) {
+            if (user.hasAdminPrivilege || !user.churchOrGroup.isNullOrBlank()) {
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (user.role == UserRole.ADMIN) {
+                    if (user.hasAdminPrivilege) {
                         Surface(
                             color = colorScheme.primary.copy(alpha = 0.12f),
                             shape = RoundedCornerShape(6.dp)
@@ -619,19 +684,19 @@ private fun AdminUserCard(
                     Text("Atualizando…", style = MaterialTheme.typography.bodySmall)
                 }
             } else {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     if (!isSelf && !isBootstrap) {
-                        when (user.status) {
+                        when (user.normalizedStatus) {
                             AccessStatus.PENDING -> {
                                 Button(
                                     onClick = onApprove,
-                                    modifier = Modifier.heightIn(min = 48.dp)
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("admin_approve_${user.userId}")
                                 ) {
                                     Icon(Icons.Outlined.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
@@ -639,7 +704,9 @@ private fun AdminUserCard(
                                 }
                                 OutlinedButton(
                                     onClick = onBlock,
-                                    modifier = Modifier.heightIn(min = 48.dp)
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("admin_block_${user.userId}")
                                 ) {
                                     Icon(Icons.Outlined.Block, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
@@ -649,7 +716,9 @@ private fun AdminUserCard(
                             AccessStatus.ACTIVE -> {
                                 OutlinedButton(
                                     onClick = onBlock,
-                                    modifier = Modifier.heightIn(min = 48.dp)
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("admin_block_${user.userId}")
                                 ) {
                                     Icon(Icons.Outlined.Block, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
@@ -657,7 +726,9 @@ private fun AdminUserCard(
                                 }
                                 OutlinedButton(
                                     onClick = onSetPending,
-                                    modifier = Modifier.heightIn(min = 48.dp)
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("admin_pending_${user.userId}")
                                 ) {
                                     Icon(Icons.Outlined.HourglassTop, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
@@ -667,7 +738,9 @@ private fun AdminUserCard(
                             else -> {
                                 Button(
                                     onClick = onApprove,
-                                    modifier = Modifier.heightIn(min = 48.dp)
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .testTag("admin_reactivate_${user.userId}")
                                 ) {
                                     Icon(Icons.Outlined.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
@@ -678,15 +751,20 @@ private fun AdminUserCard(
 
                         OutlinedButton(
                             onClick = onToggleAdmin,
-                            modifier = Modifier.heightIn(min = 48.dp)
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("admin_toggle_admin_${user.userId}")
                         ) {
                             Icon(Icons.Outlined.AdminPanelSettings, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text(if (user.role == UserRole.ADMIN) "Tirar Admin" else "Admin")
+                            Text(if (user.normalizedRole == UserRole.ADMIN) "Tirar Admin" else "Tornar Admin")
                         }
                     }
 
-                    IconButton(onClick = onEditNote) {
+                    IconButton(
+                        onClick = onEditNote,
+                        modifier = Modifier.testTag("admin_note_${user.userId}")
+                    ) {
                         Icon(
                             imageVector = Icons.Outlined.EditNote,
                             contentDescription = "Editar observação"
@@ -694,7 +772,10 @@ private fun AdminUserCard(
                     }
 
                     if (!isSelf && !isBootstrap) {
-                        IconButton(onClick = onDelete) {
+                        IconButton(
+                            onClick = onDelete,
+                            modifier = Modifier.testTag("admin_delete_${user.userId}")
+                        ) {
                             Icon(
                                 imageVector = Icons.Outlined.DeleteOutline,
                                 contentDescription = "Remover usuário",

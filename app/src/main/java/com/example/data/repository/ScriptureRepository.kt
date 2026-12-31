@@ -154,6 +154,12 @@ class ScriptureRepository(
         ) ?: curatedPassage
     }
 
+    suspend fun getVerseNumbers(bookOrder: Int, chapter: Int): List<Int> {
+        val dbVerses = fullBibleStore.getVerseNumbers(bookOrder, chapter)
+        if (dbVerses.isNotEmpty()) return dbVerses
+        return curatedByBookChapter[bookOrder to chapter]?.verses?.map { it.number }.orEmpty()
+    }
+
     suspend fun resolveVerseWithPassage(verseId: String): Pair<Passage, Verse>? {
         verseLookup[verseId]?.let { (passage, verse) ->
             return passage.copy(id = BibleCatalog.chapterId(passage.bookOrder, passage.chapter)) to verse

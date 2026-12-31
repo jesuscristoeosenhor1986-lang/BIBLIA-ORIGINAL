@@ -25,6 +25,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.outlined.AccountBalance
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.ErrorOutline
@@ -69,6 +70,11 @@ private data class StudyStarterPrompt(
 
 private val studyStarterPrompts = listOf(
     StudyStarterPrompt(
+        category = "ESCOLAS TEOLÓGICAS · 4 EIXOS",
+        title = "Análise crítica, exegese, hermenêutica e teologia de Rm 8:28–30",
+        prompt = "Analise Romanos 8:28–30 comparando as principais escolas teológicas em geral (Reformada/Pactual, Arminiana/Wesleyana, Luterana, Católica Romana, Ortodoxa Oriental, Pentecostal, Nova Perspectiva sobre Paulo e Crítica Sócio-Retórica). Estruture nos 4 eixos: 1) Análise Crítica, 2) Exegese no grego original, 3) Hermenêutica e 4) Síntese Teológica e tensões."
+    ),
+    StudyStarterPrompt(
         category = "EXEGESE POR CLASSES GRAMATICAIS",
         title = "Separar versículo por verbos, substantivos e partículas",
         prompt = "Construa uma exegese de Romanos 8:1 ou Filipenses 4:6-7 separando todas as palavras por classes morfológicas e gramaticais (Verbos, Substantivos, Adjetivos, Pronomes, Preposições/Conjunções e Advérbios/Partículas), explicando em cada classe a morfologia exata no original e como ela revela a intenção do autor para uma compreensão clara."
@@ -105,7 +111,8 @@ fun AiStudyScreen(
     chatState: AiChatUiState,
     onSendMessage: (String) -> Unit,
     onRetry: () -> Unit,
-    onClearChat: () -> Unit
+    onClearChat: () -> Unit,
+    onOpenTheologicalSchools: () -> Unit = {}
 ) {
     var inputText by rememberSaveable { mutableStateOf("") }
     val listState = rememberLazyListState()
@@ -160,16 +167,28 @@ fun AiStudyScreen(
                     )
                 }
 
-                if (chatState.messages.isNotEmpty()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(
-                        onClick = onClearChat,
-                        modifier = Modifier.testTag("ai_chat_clear_button")
+                        onClick = onOpenTheologicalSchools,
+                        modifier = Modifier.testTag("ai_study_schools_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.DeleteOutline,
-                            contentDescription = stringResource(R.string.ai_study_clear),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            imageVector = Icons.Outlined.AccountBalance,
+                            contentDescription = "Escolas Teológicas",
+                            tint = MaterialTheme.colorScheme.secondary
                         )
+                    }
+                    if (chatState.messages.isNotEmpty()) {
+                        IconButton(
+                            onClick = onClearChat,
+                            modifier = Modifier.testTag("ai_chat_clear_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.DeleteOutline,
+                                contentDescription = stringResource(R.string.ai_study_clear),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }

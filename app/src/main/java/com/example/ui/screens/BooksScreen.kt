@@ -65,7 +65,9 @@ fun BooksScreen(
     selectedFilter: Testament?,
     lastPassageId: String,
     onSelectFilter: (Testament?) -> Unit,
-    onOpenChapter: (Int, Int) -> Unit
+    onOpenChapter: (Int, Int) -> Unit,
+    loadVerseNumbers: (suspend (Int, Int) -> List<Int>)? = null,
+    onOpenVerse: ((Int, Int, Int) -> Unit)? = null
 ) {
     var bookQuery by rememberSaveable { mutableStateOf("") }
     var selectedSection by rememberSaveable { mutableStateOf<CanonSection?>(null) }
@@ -342,6 +344,13 @@ fun BooksScreen(
             onSelectChapter = { chapter ->
                 pickerBook = null
                 onOpenChapter(book.order, chapter)
+            },
+            loadVerseNumbers = loadVerseNumbers,
+            onSelectVerse = onOpenVerse?.let { callback ->
+                { chapter, verse ->
+                    pickerBook = null
+                    callback(book.order, chapter, verse)
+                }
             },
             onDismiss = { pickerBook = null }
         )

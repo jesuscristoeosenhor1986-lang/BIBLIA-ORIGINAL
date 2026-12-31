@@ -25,7 +25,8 @@ enum class Testament(
 enum class DisplayMode(val label: String, val subtitle: String) {
     INTERLINEAR("Interlinear", "Palavra por palavra + PT-BR"),
     PARALLEL("Paralelo", "Original, transliteração e PT-BR"),
-    TRANSLIT_PT("Translit. + PT", "Pronúncia e tradução")
+    TRANSLIT_PT("Transliteração", "Transliteração e português"),
+    PORTUGUESE_ONLY("Português", "Texto em português completo")
 }
 
 enum class HebrewPronunciationStyle(val label: String, val subtitle: String) {

@@ -49,7 +49,7 @@ object ParentheticalNotesExtractor {
 
     /** Returns true if text contains any parenthetical clarification `( ... )` or rhetorical tag `[MET]`. */
     fun hasParentheticals(text: String): Boolean =
-        text.contains('(') && text.contains(')') || bracketTagRegex.containsMatchIn(text)
+        parenRegex.containsMatchIn(text) || bracketTagRegex.containsMatchIn(text)
 
     /** Counts inline parenthetical remarks in a single verse string. */
     fun countParentheticals(text: String): Int =

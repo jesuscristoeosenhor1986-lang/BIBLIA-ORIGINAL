@@ -251,6 +251,27 @@ class FullBibleStore(private val context: Context) {
         }
     }
 
+    suspend fun getVerseNumbers(bookOrder: Int, chapter: Int): List<Int> {
+        if (!ensureReady()) return emptyList()
+        return withContext(Dispatchers.IO) {
+            val db = database ?: return@withContext emptyList()
+            val out = ArrayList<Int>()
+            try {
+                db.rawQuery(
+                    "SELECT v FROM verses WHERE b = ? AND c = ? ORDER BY v ASC",
+                    arrayOf(bookOrder.toString(), chapter.toString())
+                ).use { cursor ->
+                    while (cursor.moveToNext()) {
+                        out.add(cursor.getInt(0))
+                    }
+                }
+            } catch (_: Exception) {
+                return@withContext emptyList()
+            }
+            out
+        }
+    }
+
     suspend fun search(
         query: String,
         curatedByRef: Map<Triple<Int, Int, Int>, Verse>,

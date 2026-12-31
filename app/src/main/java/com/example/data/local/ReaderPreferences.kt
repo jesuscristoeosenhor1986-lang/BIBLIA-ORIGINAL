@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -37,7 +38,12 @@ data class ReaderSettings(
     val masoreticDisplayMode: MasoreticDisplayMode = MasoreticDisplayMode.FULL_CANTILLATION,
     val pronunciationViewMode: PronunciationViewMode = PronunciationViewMode.SEPHARDIC,
     val activeTranslationId: String = "por_blj",
-    val comparisonTranslationIds: Set<String> = setOf("por_bsl", "por_onbv", "por_matos", "por_blt", "por_tft")
+    val comparisonTranslationIds: Set<String> = setOf("por_bsl", "por_onbv", "por_matos", "por_blt", "por_tft"),
+    val ebdSourceUrl: String = "https://escola-ebd.com.br/revista-de-adultos-1-trimestre-2027-cpad/",
+    val ebdLastCheckedAt: Long = 0L,
+    val ebdLastPageTitle: String = "",
+    val ebdDiscoveredQuarterliesJson: String = "[]",
+    val ebdDiscoveredLessonsJson: String = "[]"
 )
 
 class ReaderPreferences(private val context: Context) {
@@ -57,6 +63,11 @@ class ReaderPreferences(private val context: Context) {
         val PRONUNCIATION_VIEW_MODE = stringPreferencesKey("pronunciation_view_mode")
         val ACTIVE_TRANSLATION_ID = stringPreferencesKey("active_translation_id")
         val COMPARISON_TRANSLATION_IDS = stringSetPreferencesKey("comparison_translation_ids")
+        val EBD_SOURCE_URL = stringPreferencesKey("ebd_source_url")
+        val EBD_LAST_CHECKED_AT = longPreferencesKey("ebd_last_checked_at")
+        val EBD_LAST_PAGE_TITLE = stringPreferencesKey("ebd_last_page_title")
+        val EBD_DISCOVERED_QUARTERLIES_JSON = stringPreferencesKey("ebd_discovered_quarterlies_json")
+        val EBD_DISCOVERED_LESSONS_JSON = stringPreferencesKey("ebd_discovered_lessons_json")
     }
 
     val settings: Flow<ReaderSettings> = context.readerDataStore.data.map { prefs ->
@@ -92,7 +103,13 @@ class ReaderPreferences(private val context: Context) {
                 ?: PronunciationViewMode.SEPHARDIC,
             activeTranslationId = prefs[Keys.ACTIVE_TRANSLATION_ID] ?: "por_blj",
             comparisonTranslationIds = prefs[Keys.COMPARISON_TRANSLATION_IDS]
-                ?: setOf("por_bsl", "por_onbv", "por_matos", "por_blt", "por_tft")
+                ?: setOf("por_bsl", "por_onbv", "por_matos", "por_blt", "por_tft"),
+            ebdSourceUrl = prefs[Keys.EBD_SOURCE_URL]
+                ?: "https://escola-ebd.com.br/revista-de-adultos-1-trimestre-2027-cpad/",
+            ebdLastCheckedAt = prefs[Keys.EBD_LAST_CHECKED_AT] ?: 0L,
+            ebdLastPageTitle = prefs[Keys.EBD_LAST_PAGE_TITLE].orEmpty(),
+            ebdDiscoveredQuarterliesJson = prefs[Keys.EBD_DISCOVERED_QUARTERLIES_JSON] ?: "[]",
+            ebdDiscoveredLessonsJson = prefs[Keys.EBD_DISCOVERED_LESSONS_JSON] ?: "[]"
         )
     }
 
@@ -154,5 +171,31 @@ class ReaderPreferences(private val context: Context) {
 
     suspend fun setComparisonTranslationIds(ids: Set<String>) {
         context.readerDataStore.edit { it[Keys.COMPARISON_TRANSLATION_IDS] = ids }
+    }
+
+    suspend fun saveEbdSourceStatus(
+        sourceUrl: String,
+        checkedAtMillis: Long,
+        pageTitle: String,
+        quarterliesJson: String,
+        lessonsJson: String
+    ) {
+        context.readerDataStore.edit {
+            it[Keys.EBD_SOURCE_URL] = sourceUrl
+            it[Keys.EBD_LAST_CHECKED_AT] = checkedAtMillis
+            it[Keys.EBD_LAST_PAGE_TITLE] = pageTitle
+            it[Keys.EBD_DISCOVERED_QUARTERLIES_JSON] = quarterliesJson
+            it[Keys.EBD_DISCOVERED_LESSONS_JSON] = lessonsJson
+        }
+    }
+
+    suspend fun resetEbdSourceUrl(defaultUrl: String) {
+        context.readerDataStore.edit {
+            it[Keys.EBD_SOURCE_URL] = defaultUrl
+            it[Keys.EBD_LAST_CHECKED_AT] = 0L
+            it[Keys.EBD_LAST_PAGE_TITLE] = ""
+            it[Keys.EBD_DISCOVERED_QUARTERLIES_JSON] = "[]"
+            it[Keys.EBD_DISCOVERED_LESSONS_JSON] = "[]"
+        }
     }
 }

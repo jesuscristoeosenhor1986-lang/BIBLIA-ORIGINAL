@@ -35,11 +35,24 @@ data class UserProfile(
     val updatedAt: Timestamp? = null,
     val lastLoginAt: Timestamp? = null
 ) {
+    val normalizedRole: String
+        get() = role.trim().lowercase().let { if (it == UserRole.ADMIN) UserRole.ADMIN else UserRole.USER }
+
+    val normalizedStatus: String
+        get() = when (status.trim().lowercase()) {
+            AccessStatus.ACTIVE -> AccessStatus.ACTIVE
+            AccessStatus.BLOCKED -> AccessStatus.BLOCKED
+            else -> AccessStatus.PENDING
+        }
+
+    val isBootstrapAdmin: Boolean
+        get() = email.trim().equals(BOOTSTRAP_ADMIN_EMAIL, ignoreCase = true)
+
     val hasAdminPrivilege: Boolean
-        get() = role == UserRole.ADMIN
+        get() = isBootstrapAdmin || (normalizedRole == UserRole.ADMIN && normalizedStatus != AccessStatus.BLOCKED)
 
     val canEnterApp: Boolean
-        get() = status == AccessStatus.ACTIVE || role == UserRole.ADMIN
+        get() = isBootstrapAdmin || (normalizedStatus == AccessStatus.ACTIVE && normalizedStatus != AccessStatus.BLOCKED)
 }
 
 @Keep

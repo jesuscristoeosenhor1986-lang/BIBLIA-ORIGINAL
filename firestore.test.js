@@ -276,4 +276,69 @@ describe('Bíblia Original — Firestore Security Rules', () => {
       updatedAt: PAST_DATE
     }));
   });
+
+  it('allows bootstrap admin to repair a legacy/malformed own doc while keeping non-admins blocked from escalation', async () => {
+    const uid = 'bootstrap_legacy_uid';
+
+    // Simulate legacy malformed doc (missing userId/createdAt, null optional fields, extra legacy field, uppercase email)
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.firestore().collection('users').doc(uid).set({
+        email: 'ERIVALDOSANTOSBACELAR@GMAIL.COM',
+        displayName: 'erivaldo santos',
+        photoUrl: null,
+        churchOrGroup: null,
+        legacyField: 'old_value',
+        role: 'user',
+        status: 'pending'
+      });
+    });
+
+    const bootstrap = testEnv.authenticatedContext(uid, {
+      email: ADMIN_EMAIL,
+      email_verified: true
+    }).firestore();
+
+    // Full clean set() repairs the legacy doc into valid admin/active profile
+    await assertSucceeds(bootstrap.collection('users').doc(uid).set({
+      userId: uid,
+      email: ADMIN_EMAIL,
+      displayName: 'erivaldo santos',
+      photoUrl: 'https://lh3.googleusercontent.com/a/example=s96-c',
+      role: 'admin',
+      status: 'active',
+      createdAt: PAST_DATE,
+      updatedAt: PAST_DATE,
+      lastLoginAt: PAST_DATE
+    }));
+
+    // Cannot spoof another email even during self-repair
+    await assertFails(bootstrap.collection('users').doc(uid).set({
+      userId: uid,
+      email: 'other@example.com',
+      displayName: 'erivaldo santos',
+      role: 'admin',
+      status: 'active',
+      createdAt: PAST_DATE,
+      updatedAt: PAST_DATE
+    }));
+
+    // Regular user still cannot repair themselves into admin
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await ctx.firestore().collection('users').doc(ALICE_UID).set({
+        email: 'alice@example.com',
+        displayName: 'Alice',
+        role: 'user',
+        status: 'pending',
+        photoUrl: null
+      });
+    });
+    const alice = testEnv.authenticatedContext(ALICE_UID, {
+      email: 'alice@example.com',
+      email_verified: true
+    }).firestore();
+    await assertFails(alice.collection('users').doc(ALICE_UID).set(makeUserDoc({
+      role: 'admin',
+      status: 'active'
+    })));
+  });
 });

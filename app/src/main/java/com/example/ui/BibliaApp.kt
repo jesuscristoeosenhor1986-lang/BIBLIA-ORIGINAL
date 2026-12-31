@@ -12,15 +12,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -60,6 +60,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.key
+import com.example.data.local.FullBibleStore
 import com.example.data.model.AuthGateState
 import com.example.data.model.BibleCatalog
 import com.example.data.model.Passage
@@ -84,7 +85,9 @@ import com.example.ui.screens.PendingApprovalScreen
 import com.example.ui.screens.ReaderScreen
 import com.example.ui.screens.ReaderSettingsSheet
 import com.example.ui.screens.SearchScreen
+import com.example.ui.screens.EbdExegesisScreen
 import com.example.ui.screens.ThematicConcordanceScreen
+import com.example.ui.screens.TheologicalSchoolsScreen
 import com.example.ui.screens.TranslationsHubScreen
 import com.example.ui.theme.BibliaOriginalTheme
 
@@ -101,6 +104,8 @@ private object Routes {
     const val MASORETIC_SYMBOLS = "masoretic_symbols?symbolId={symbolId}"
     const val TRANSLATIONS_HUB = "translations_hub"
     const val THEMATIC_CONCORDANCE = "thematic_concordance"
+    const val EBD_EXEGESIS = "ebd_exegesis"
+    const val THEOLOGICAL_SCHOOLS = "theological_schools?reference={reference}"
     const val ADMIN_USERS = "admin_users"
 
     fun reader(passageId: String, verseId: String? = null): String =
@@ -114,6 +119,8 @@ private object Routes {
     fun culturalContext(testament: Testament): String = "cultural_context/${testament.name}"
     fun masoreticSymbols(symbolId: String? = null): String =
         if (!symbolId.isNullOrBlank()) "masoretic_symbols?symbolId=${Uri.encode(symbolId)}" else "masoretic_symbols"
+    fun theologicalSchools(reference: String? = null): String =
+        if (!reference.isNullOrBlank()) "theological_schools?reference=${Uri.encode(reference)}" else "theological_schools"
 }
 
 private data class TopDestination(
@@ -126,7 +133,7 @@ private data class TopDestination(
 
 private val topDestinations = listOf(
     TopDestination(Routes.HOME, "Início", Icons.Filled.Home, Icons.Outlined.Home, "nav_home"),
-    TopDestination(Routes.BOOKS, "Livros", Icons.Filled.MenuBook, Icons.Outlined.MenuBook, "nav_books"),
+    TopDestination(Routes.BOOKS, "Livros", Icons.AutoMirrored.Filled.MenuBook, Icons.AutoMirrored.Outlined.MenuBook, "nav_books"),
     TopDestination(Routes.SEARCH, "Busca", Icons.Filled.Search, Icons.Outlined.Search, "nav_search"),
     TopDestination(Routes.AI_STUDY, "Estudo IA", Icons.Filled.AutoAwesome, Icons.Outlined.AutoAwesome, "nav_ai_study"),
     TopDestination(Routes.BOOKMARKS, "Salvos", Icons.Filled.Bookmark, Icons.Outlined.BookmarkBorder, "nav_bookmarks")
@@ -210,6 +217,8 @@ fun BibliaApp(vm: BibliaViewModel = viewModel()) {
                         onSaveAdminNote = authVm::saveAdminNote,
                         onDeleteUser = authVm::deleteUser,
                         onClearAdminFeedback = authVm::clearAdminFeedback,
+                        onRefreshAdminUsers = authVm::refreshAdminUsers,
+                        onEnsureAdminUsersLoaded = authVm::ensureAdminUsersLoaded,
                         onSignOut = authVm::signOut
                     )
                 }
@@ -231,6 +240,8 @@ internal fun BibliaAuthenticatedApp(
     onSaveAdminNote: (UserProfile, String) -> Unit = { _, _ -> },
     onDeleteUser: (UserProfile) -> Unit = {},
     onClearAdminFeedback: () -> Unit = {},
+    onRefreshAdminUsers: () -> Unit = {},
+    onEnsureAdminUsersLoaded: () -> Unit = {},
     onSignOut: () -> Unit = {}
 ) {
     val settings by vm.settings.collectAsStateWithLifecycle()
@@ -250,6 +261,7 @@ internal fun BibliaAuthenticatedApp(
     val bookmarkedEntries by vm.bookmarkedEntries.collectAsStateWithLifecycle()
     val verseAnalysisState by vm.verseAnalysisState.collectAsStateWithLifecycle()
     val verseAnalysisFocus by vm.verseAnalysisFocus.collectAsStateWithLifecycle()
+    val schoolsAnalysisLens by vm.schoolsAnalysisLens.collectAsStateWithLifecycle()
     val chapterCulturalState by vm.chapterCulturalState.collectAsStateWithLifecycle()
     val aiChatState by vm.aiChatState.collectAsStateWithLifecycle()
     val audioState by vm.audioState.collectAsStateWithLifecycle()
@@ -331,6 +343,21 @@ internal fun BibliaAuthenticatedApp(
                             }
                         } else {
                             navController.navigate(Routes.reader(targetId))
+                        }
+                    },
+                    loadVerseNumbers = vm::getVerseNumbers,
+                    onSelectVerse = { bookOrder, chapter, verse ->
+                        val targetId = BibleCatalog.chapterId(bookOrder, chapter)
+                        val targetVerseId = FullBibleStore.fullVerseId(bookOrder, chapter, verse)
+                        vm.stopAudio()
+                        vm.markPassageOpened(targetId)
+                        drawerScope.launch { drawerState.close() }
+                        if (currentRoute == Routes.READER) {
+                            navController.navigate(Routes.reader(targetId, targetVerseId)) {
+                                popUpTo(Routes.READER) { inclusive = true }
+                            }
+                        } else {
+                            navController.navigate(Routes.reader(targetId, targetVerseId))
                         }
                     },
                     onClose = {
@@ -460,6 +487,9 @@ internal fun BibliaAuthenticatedApp(
                                     onOpenAiStudy = {
                                         navigateTopLevel(Routes.AI_STUDY)
                                     },
+                                    onOpenSearch = {
+                                        navigateTopLevel(Routes.SEARCH)
+                                    },
                                     onOpenMasoreticHub = {
                                         navController.navigate(Routes.MASORETIC_HUB)
                                     },
@@ -471,6 +501,12 @@ internal fun BibliaAuthenticatedApp(
                                     },
                                     onOpenThematicConcordance = {
                                         navController.navigate(Routes.THEMATIC_CONCORDANCE)
+                                    },
+                                    onOpenEbdExegesis = {
+                                        navController.navigate(Routes.EBD_EXEGESIS)
+                                    },
+                                    onOpenTheologicalSchools = {
+                                        navController.navigate(Routes.theologicalSchools())
                                     },
                                     onOpenThemeSettings = { showHomeSettings = true },
                                     onOpenBooksMenu = openBooksMenu,
@@ -494,6 +530,13 @@ internal fun BibliaAuthenticatedApp(
                                     onSelectFilter = vm::setLibraryFilter,
                                     onOpenChapter = { bookOrder, chapter ->
                                         openPassage(BibleCatalog.chapterId(bookOrder, chapter), null)
+                                    },
+                                    loadVerseNumbers = vm::getVerseNumbers,
+                                    onOpenVerse = { bookOrder, chapter, verse ->
+                                        openPassage(
+                                            BibleCatalog.chapterId(bookOrder, chapter),
+                                            FullBibleStore.fullVerseId(bookOrder, chapter, verse)
+                                        )
                                     }
                                 )
                             }
@@ -526,7 +569,10 @@ internal fun BibliaAuthenticatedApp(
                                     chatState = aiChatState,
                                     onSendMessage = vm::sendAiChatMessage,
                                     onRetry = vm::retryLastAiChatMessage,
-                                    onClearChat = vm::clearAiChat
+                                    onClearChat = vm::clearAiChat,
+                                    onOpenTheologicalSchools = {
+                                        navController.navigate(Routes.theologicalSchools())
+                                    }
                                 )
                             }
 
@@ -617,6 +663,7 @@ internal fun BibliaAuthenticatedApp(
                                     ReaderScreen(
                                         passage = activePassage,
                                         focusVerseId = verseId,
+                                        loadVerseNumbers = vm::getVerseNumbers,
                                         previousPassageId = prevId,
                                         nextPassageId = nextId,
                                         curatedChapters = vm.curatedChaptersByBook[activePassage.bookOrder].orEmpty(),
@@ -673,9 +720,13 @@ internal fun BibliaAuthenticatedApp(
                                         onRetryAudio = vm::retryLastAudio,
                                         onStopAudio = vm::stopAudio,
                                         verseAnalysisFocus = verseAnalysisFocus,
+                                        schoolsAnalysisLens = schoolsAnalysisLens,
                                         verseAnalysisState = verseAnalysisState,
                                         onAnalyzeVerse = vm::analyzeVerse,
                                         onClearVerseAnalysis = vm::clearVerseAnalysis,
+                                        onOpenTheologicalSchools = { ref ->
+                                            navController.navigate(Routes.theologicalSchools(ref))
+                                        },
                                         chapterCulturalState = chapterCulturalState,
                                         onAnalyzeChapterCulture = vm::analyzeChapterCulturalContext,
                                         onClearChapterCulture = vm::clearChapterCulturalContext,
@@ -833,6 +884,70 @@ internal fun BibliaAuthenticatedApp(
                                 )
                             }
 
+                            composable(Routes.EBD_EXEGESIS) {
+                                val ebdFullTextState by vm.ebdLessonFullTextState.collectAsStateWithLifecycle()
+                                val ebdSourceState by vm.ebdSourceState.collectAsStateWithLifecycle()
+                                LaunchedEffect(settings.ebdSourceUrl, settings.ebdLastCheckedAt) {
+                                    vm.syncEbdSourceFromPreferences(settings)
+                                }
+                                EbdExegesisScreen(
+                                    fullTextState = ebdFullTextState,
+                                    sourceState = ebdSourceState,
+                                    onLoadLessonFullText = { lesson ->
+                                        vm.loadEbdLessonVerses(lesson)
+                                    },
+                                    onRefreshSource = { url ->
+                                        vm.refreshEbdSource(url)
+                                    },
+                                    onResetSource = {
+                                        vm.resetEbdSourceToDefault()
+                                    },
+                                    onOpenBibleVerse = { bookOrder, chapter, verse ->
+                                        openPassage(
+                                            BibleCatalog.chapterId(bookOrder, chapter),
+                                            FullBibleStore.fullVerseId(bookOrder, chapter, verse)
+                                        )
+                                    },
+                                    onOpenZechariahVerse = { chapter, verse ->
+                                        openPassage(
+                                            BibleCatalog.chapterId(38, chapter),
+                                            FullBibleStore.fullVerseId(38, chapter, verse)
+                                        )
+                                    },
+                                    onAnalyzeLessonInAiStudy = { prompt ->
+                                        vm.sendAiChatMessage(prompt)
+                                        navigateTopLevel(Routes.AI_STUDY)
+                                    },
+                                    onOpenTheologicalSchools = { reference ->
+                                        navController.navigate(Routes.theologicalSchools(reference))
+                                    },
+                                    onBack = { navController.popBackStack() }
+                                )
+                            }
+
+                            composable(
+                                route = Routes.THEOLOGICAL_SCHOOLS,
+                                arguments = listOf(
+                                    navArgument("reference") {
+                                        type = NavType.StringType
+                                        nullable = true
+                                        defaultValue = null
+                                    }
+                                )
+                            ) { backStackEntry ->
+                                val initialRef = backStackEntry.arguments?.getString("reference")
+                                    ?.let { Uri.decode(it) }
+                                    .orEmpty()
+                                TheologicalSchoolsScreen(
+                                    initialReference = initialRef,
+                                    onBack = { navController.popBackStack() },
+                                    onAnalyzeInAiStudy = { prompt ->
+                                        vm.sendAiChatMessage(prompt)
+                                        navigateTopLevel(Routes.AI_STUDY)
+                                    }
+                                )
+                            }
+
                             composable(Routes.ADMIN_USERS) {
                                 if (currentUserProfile?.hasAdminPrivilege == true) {
                                     AdminUsersScreen(
@@ -846,6 +961,8 @@ internal fun BibliaAuthenticatedApp(
                                         onSaveAdminNote = onSaveAdminNote,
                                         onDeleteUser = onDeleteUser,
                                         onClearFeedback = onClearAdminFeedback,
+                                        onRefreshUsers = onRefreshAdminUsers,
+                                        onEnsureLoaded = onEnsureAdminUsersLoaded,
                                         onBack = { navController.popBackStack() }
                                     )
                                 } else {

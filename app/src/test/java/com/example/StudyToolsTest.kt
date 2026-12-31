@@ -73,6 +73,34 @@ class StudyToolsTest {
         assertTrue(notes.any { it.content.contains("hebraico") && it.kindLabel == "Nota do original" })
         assertTrue(notes.any { it.content.startsWith("[MET]") && it.kindLabel == "Figura de linguagem" })
         assertTrue(notes.any { it.content.startsWith("[MTY]") && it.sourceLabel == "TfT" })
+
+        assertFalse(ParentheticalNotesExtractor.hasParentheticals("texto ) sem ( abertura"))
+        assertFalse(ParentheticalNotesExtractor.hasParentheticals("texto () vazio"))
+        assertEquals(0, ParentheticalNotesExtractor.countParentheticals("texto () vazio"))
+    }
+
+    @Test
+    fun `parseChapterJson skips headings and numeric poem indentation fields`() {
+        val raw = """
+            {
+              "chapter": {
+                "content": [
+                  {
+                    "type": "verse",
+                    "number": 1,
+                    "content": [
+                      { "text": "O Senhor", "poem": 1 },
+                      { "heading": "Título interno" },
+                      { "poem": 2 },
+                      "é o meu pastor."
+                    ]
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+        val parsed = com.example.data.remote.BibleTranslationsService.parseChapterJson(raw)
+        assertEquals("O Senhor é o meu pastor.", parsed[1])
     }
 
     @Test

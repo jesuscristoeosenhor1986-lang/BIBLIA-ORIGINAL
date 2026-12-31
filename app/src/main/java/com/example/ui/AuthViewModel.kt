@@ -38,13 +38,14 @@ data class AdminPanelUiState(
     val selectedFilter: AdminUserFilter = AdminUserFilter.ALL,
     val accessConfig: AppAccessConfig = AppAccessConfig(requireApproval = true),
     val isSavingConfig: Boolean = false,
-    val busyUserId: String? = null,
+    val busyUserIds: Set<String> = emptySet(),
     val feedbackMessage: String? = null
 ) {
-    val pendingCount: Int get() = users.count { it.status == AccessStatus.PENDING }
-    val activeCount: Int get() = users.count { it.status == AccessStatus.ACTIVE }
-    val blockedCount: Int get() = users.count { it.status == AccessStatus.BLOCKED }
-    val adminCount: Int get() = users.count { it.role == UserRole.ADMIN }
+    val busyUserId: String? get() = busyUserIds.firstOrNull()
+    val pendingCount: Int get() = users.count { it.normalizedStatus == AccessStatus.PENDING }
+    val activeCount: Int get() = users.count { it.normalizedStatus == AccessStatus.ACTIVE }
+    val blockedCount: Int get() = users.count { it.normalizedStatus == AccessStatus.BLOCKED }
+    val adminCount: Int get() = users.count { it.hasAdminPrivilege }
 
     val filteredUsers: List<UserProfile>
         get() {
@@ -52,10 +53,10 @@ data class AdminPanelUiState(
             return users.filter { user ->
                 val matchesFilter = when (selectedFilter) {
                     AdminUserFilter.ALL -> true
-                    AdminUserFilter.PENDING -> user.status == AccessStatus.PENDING
-                    AdminUserFilter.ACTIVE -> user.status == AccessStatus.ACTIVE
-                    AdminUserFilter.BLOCKED -> user.status == AccessStatus.BLOCKED
-                    AdminUserFilter.ADMINS -> user.role == UserRole.ADMIN
+                    AdminUserFilter.PENDING -> user.normalizedStatus == AccessStatus.PENDING
+                    AdminUserFilter.ACTIVE -> user.normalizedStatus == AccessStatus.ACTIVE
+                    AdminUserFilter.BLOCKED -> user.normalizedStatus == AccessStatus.BLOCKED
+                    AdminUserFilter.ADMINS -> user.hasAdminPrivilege
                 }
                 val matchesQuery = q.isEmpty() ||
                     user.displayName.lowercase().contains(q) ||
@@ -102,6 +103,9 @@ class AuthViewModel(
     private var adminUsersJob: Job? = null
     private var pendingAutoRegisterFromTab: Boolean = false
     private var attemptedSilentSignIn: Boolean = false
+    private var attemptedBootstrapCreateForUid: String? = null
+    private var attemptedBootstrapRepairForUid: String? = null
+    private var bootstrapRepairInFlight: Boolean = false
 
     private val authStateListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
         handleAuthUserChanged(firebaseAuth.currentUser)
@@ -122,6 +126,7 @@ class AuthViewModel(
     fun selectAuthTab(tab: AuthTabMode) {
         _authTab.value = tab
         _authError.value = null
+        pendingAutoRegisterFromTab = false
     }
 
     fun updateRegName(value: String) {
@@ -167,15 +172,17 @@ class AuthViewModel(
                 when (val result = googleAuthHelper.signInWithGoogleButton(activityContext)) {
                     is GoogleSignInResult.Success -> {
                         // AuthStateListener handles profile observation and bootstrap/signup cleanly once.
-                        Unit
                     }
                     is GoogleSignInResult.Cancelled -> {
+                        pendingAutoRegisterFromTab = false
                         _authError.value = "Login com Google cancelado. Toque novamente e selecione uma conta Google ativa no aparelho."
                     }
                     is GoogleSignInResult.NoSavedCredential -> {
+                        pendingAutoRegisterFromTab = false
                         _authError.value = "Nenhuma conta Google encontrada neste dispositivo."
                     }
                     is GoogleSignInResult.Failure -> {
+                        pendingAutoRegisterFromTab = false
                         _authError.value = result.message
                     }
                 }
@@ -219,6 +226,8 @@ class AuthViewModel(
             _gateState.value = AuthGateState.SignedOut
             return
         }
+        attemptedBootstrapCreateForUid = null
+        attemptedBootstrapRepairForUid = null
         viewModelScope.launch {
             _isBusy.value = true
             try {
@@ -233,6 +242,9 @@ class AuthViewModel(
                         )
                     } else {
                         publishProfileState(profile)
+                    }
+                    if (profileJob?.isActive != true) {
+                        handleAuthUserChanged(user)
                     }
                 }.onFailure { err ->
                     _authError.value = mapFirestoreErrorMessage(err)
@@ -254,6 +266,9 @@ class AuthViewModel(
             } finally {
                 _adminState.value = AdminPanelUiState()
                 _authError.value = null
+                attemptedBootstrapCreateForUid = null
+                attemptedBootstrapRepairForUid = null
+                bootstrapRepairInFlight = false
                 _gateState.value = AuthGateState.SignedOut
                 _isBusy.value = false
             }
@@ -273,64 +288,92 @@ class AuthViewModel(
     }
 
     fun setUserStatus(user: UserProfile, newStatus: String) {
+        val label = user.displayName.ifBlank { user.email.ifBlank { "usuário" } }
+        val nextRole = if (newStatus == AccessStatus.ACTIVE || user.isBootstrapAdmin) {
+            user.normalizedRole
+        } else {
+            UserRole.USER
+        }
         updateUser(
             user = user,
             newStatus = newStatus,
-            newRole = user.role,
+            newRole = nextRole,
             adminNote = user.adminNote,
             successMessage = when (newStatus) {
-                AccessStatus.ACTIVE -> "${user.displayName} aprovado(a) com sucesso."
-                AccessStatus.BLOCKED -> "Acesso de ${user.displayName} bloqueado."
-                else -> "${user.displayName} movido(a) para pendente."
+                AccessStatus.ACTIVE -> "$label aprovado(a) com sucesso."
+                AccessStatus.BLOCKED -> "Acesso de $label bloqueado."
+                else -> "$label movido(a) para pendente."
             }
         )
     }
 
     fun toggleUserAdminRole(user: UserProfile) {
-        val nextRole = if (user.role == UserRole.ADMIN) UserRole.USER else UserRole.ADMIN
-        val nextStatus = if (nextRole == UserRole.ADMIN) AccessStatus.ACTIVE else user.status
+        val label = user.displayName.ifBlank { user.email.ifBlank { "usuário" } }
+        val nextRole = if (user.normalizedRole == UserRole.ADMIN) UserRole.USER else UserRole.ADMIN
+        val nextStatus = if (nextRole == UserRole.ADMIN) AccessStatus.ACTIVE else user.normalizedStatus
         updateUser(
             user = user,
             newStatus = nextStatus,
             newRole = nextRole,
             adminNote = user.adminNote,
             successMessage = if (nextRole == UserRole.ADMIN) {
-                "${user.displayName} promovido(a) a administrador."
+                "$label promovido(a) a administrador."
             } else {
-                "Privilégio de administrador removido de ${user.displayName}."
+                "Privilégio de administrador removido de $label."
             }
         )
     }
 
     fun saveAdminNote(user: UserProfile, note: String) {
+        val label = user.displayName.ifBlank { user.email.ifBlank { "usuário" } }
         updateUser(
             user = user,
-            newStatus = user.status,
-            newRole = user.role,
+            newStatus = user.normalizedStatus,
+            newRole = user.normalizedRole,
             adminNote = note,
-            successMessage = "Observação salva para ${user.displayName}."
+            successMessage = "Observação salva para $label."
         )
     }
 
     fun deleteUser(user: UserProfile) {
+        val label = user.displayName.ifBlank { user.email.ifBlank { "usuário" } }
+        if (user.userId in _adminState.value.busyUserIds) return
         viewModelScope.launch {
-            _adminState.update { it.copy(busyUserId = user.userId, feedbackMessage = null, error = null) }
+            _adminState.update {
+                it.copy(
+                    busyUserIds = it.busyUserIds + user.userId,
+                    feedbackMessage = null,
+                    error = null
+                )
+            }
             val result = repository.deleteUserProfile(user)
             result.onSuccess {
                 _adminState.update {
                     it.copy(
-                        busyUserId = null,
-                        feedbackMessage = "Cadastro de ${user.displayName} removido."
+                        busyUserIds = it.busyUserIds - user.userId,
+                        feedbackMessage = "Cadastro de $label removido."
                     )
                 }
             }.onFailure { err ->
                 _adminState.update {
                     it.copy(
-                        busyUserId = null,
+                        busyUserIds = it.busyUserIds - user.userId,
                         error = mapFirestoreErrorMessage(err)
                     )
                 }
             }
+        }
+    }
+
+    fun refreshAdminUsers() {
+        stopAdminUsersListener()
+        startAdminUsersListenerIfNeeded(force = true)
+    }
+
+    fun ensureAdminUsersLoaded() {
+        val state = _adminState.value
+        if (adminUsersJob?.isActive != true && state.error == null) {
+            startAdminUsersListenerIfNeeded(force = false)
         }
     }
 
@@ -368,8 +411,15 @@ class AuthViewModel(
         adminNote: String?,
         successMessage: String
     ) {
+        if (user.userId in _adminState.value.busyUserIds) return
         viewModelScope.launch {
-            _adminState.update { it.copy(busyUserId = user.userId, feedbackMessage = null, error = null) }
+            _adminState.update {
+                it.copy(
+                    busyUserIds = it.busyUserIds + user.userId,
+                    feedbackMessage = null,
+                    error = null
+                )
+            }
             val result = repository.updateUserAccess(
                 targetUser = user,
                 newStatus = newStatus,
@@ -378,11 +428,17 @@ class AuthViewModel(
             )
             result.onSuccess {
                 _adminState.update {
-                    it.copy(busyUserId = null, feedbackMessage = successMessage)
+                    it.copy(
+                        busyUserIds = it.busyUserIds - user.userId,
+                        feedbackMessage = successMessage
+                    )
                 }
             }.onFailure { err ->
                 _adminState.update {
-                    it.copy(busyUserId = null, error = mapFirestoreErrorMessage(err))
+                    it.copy(
+                        busyUserIds = it.busyUserIds - user.userId,
+                        error = mapFirestoreErrorMessage(err)
+                    )
                 }
             }
         }
@@ -393,6 +449,9 @@ class AuthViewModel(
         configJob?.cancel()
         if (user == null) {
             adminUsersJob?.cancel()
+            attemptedBootstrapCreateForUid = null
+            attemptedBootstrapRepairForUid = null
+            bootstrapRepairInFlight = false
             _adminState.value = AdminPanelUiState()
             _gateState.value = AuthGateState.SignedOut
             return
@@ -424,9 +483,28 @@ class AuthViewModel(
                 }
                 .collect { profile ->
                     if (profile == null) {
-                        if (repository.isBootstrapAdmin(user) || pendingAutoRegisterFromTab) {
+                        val isBootstrap = repository.isBootstrapAdmin(user)
+                        val shouldAttemptBootstrapCreate =
+                            isBootstrap && attemptedBootstrapCreateForUid != user.uid
+                        if (shouldAttemptBootstrapCreate || pendingAutoRegisterFromTab) {
+                            val fromSignupTab = pendingAutoRegisterFromTab
                             pendingAutoRegisterFromTab = false
-                            ensureUserRegisteredIfNeeded(user, forceCreate = true)
+                            if (isBootstrap) {
+                                attemptedBootstrapCreateForUid = user.uid
+                            }
+                            ensureUserRegisteredIfNeeded(
+                                user = user,
+                                forceCreate = true,
+                                allowFallbackToRegistration = !isBootstrap && fromSignupTab
+                            )
+                        } else if (isBootstrap) {
+                            // Keep error/state already shown instead of looping on snapshot re-emissions
+                            if (_gateState.value is AuthGateState.Checking) {
+                                _gateState.value = AuthGateState.Error(
+                                    message = _authError.value
+                                        ?: "Não foi possível criar o perfil de administrador. Tente atualizar."
+                                )
+                            }
                         } else {
                             _gateState.value = AuthGateState.NeedsRegistration(
                                 uid = user.uid,
@@ -442,7 +520,11 @@ class AuthViewModel(
         }
     }
 
-    private suspend fun ensureUserRegisteredIfNeeded(user: FirebaseUser, forceCreate: Boolean) {
+    private suspend fun ensureUserRegisteredIfNeeded(
+        user: FirebaseUser,
+        forceCreate: Boolean,
+        allowFallbackToRegistration: Boolean = false
+    ) {
         val current = repository.getUserProfileOnce(user.uid).getOrNull()
         if (current != null && !forceCreate) {
             publishProfileState(current)
@@ -461,36 +543,49 @@ class AuthViewModel(
                 _authError.value = msg
                 if (repository.isBootstrapAdmin(user)) {
                     _gateState.value = AuthGateState.Error(message = msg)
+                } else if (allowFallbackToRegistration) {
+                    _gateState.value = AuthGateState.NeedsRegistration(
+                        uid = user.uid,
+                        email = user.email.orEmpty(),
+                        suggestedName = user.displayName.orEmpty(),
+                        photoUrl = user.photoUrl?.toString()
+                    )
                 }
             }
         } else if (current != null) {
-            repository.registerOrTouchUser(
-                firebaseUser = user,
-                displayName = current.displayName,
-                churchOrGroup = current.churchOrGroup,
-                accessNote = current.accessNote
-            )
+            publishProfileState(current)
         }
     }
 
     private fun publishProfileState(profile: UserProfile) {
         val currentUser = auth.currentUser
-        if (repository.isBootstrapAdmin(currentUser) &&
-            (!profile.hasAdminPrivilege || profile.status != AccessStatus.ACTIVE)
+        if (currentUser != null &&
+            repository.isBootstrapAdmin(currentUser) &&
+            (profile.normalizedRole != UserRole.ADMIN || profile.normalizedStatus != AccessStatus.ACTIVE)
         ) {
             val repaired = profile.copy(role = UserRole.ADMIN, status = AccessStatus.ACTIVE)
             _gateState.value = AuthGateState.Approved(repaired)
-            viewModelScope.launch {
-                val res = repository.registerOrTouchUser(
-                    firebaseUser = currentUser!!,
-                    displayName = profile.displayName,
-                    churchOrGroup = profile.churchOrGroup,
-                    accessNote = profile.accessNote
-                )
-                res.onSuccess {
-                    startAdminUsersListenerIfNeeded()
-                }.onFailure { err ->
-                    _authError.value = mapFirestoreErrorMessage(err)
+            if (!bootstrapRepairInFlight && attemptedBootstrapRepairForUid != currentUser.uid) {
+                bootstrapRepairInFlight = true
+                attemptedBootstrapRepairForUid = currentUser.uid
+                viewModelScope.launch {
+                    try {
+                        val res = repository.registerOrTouchUser(
+                            firebaseUser = currentUser,
+                            displayName = profile.displayName,
+                            churchOrGroup = profile.churchOrGroup,
+                            accessNote = profile.accessNote
+                        )
+                        res.onSuccess {
+                            startAdminUsersListenerIfNeeded(force = true)
+                        }.onFailure { err ->
+                            val msg = mapFirestoreErrorMessage(err)
+                            _authError.value = msg
+                            _adminState.update { it.copy(isLoading = false, error = msg) }
+                        }
+                    } finally {
+                        bootstrapRepairInFlight = false
+                    }
                 }
             }
             return
@@ -499,15 +594,15 @@ class AuthViewModel(
         when {
             profile.hasAdminPrivilege -> {
                 _gateState.value = AuthGateState.Approved(profile)
-                startAdminUsersListenerIfNeeded()
+                startAdminUsersListenerIfNeeded(force = false)
             }
-            profile.status == AccessStatus.ACTIVE -> {
-                stopAdminUsersListener()
-                _gateState.value = AuthGateState.Approved(profile)
-            }
-            profile.status == AccessStatus.BLOCKED -> {
+            profile.normalizedStatus == AccessStatus.BLOCKED -> {
                 stopAdminUsersListener()
                 _gateState.value = AuthGateState.Blocked(profile)
+            }
+            profile.normalizedStatus == AccessStatus.ACTIVE -> {
+                stopAdminUsersListener()
+                _gateState.value = AuthGateState.Approved(profile)
             }
             else -> {
                 stopAdminUsersListener()
@@ -519,8 +614,9 @@ class AuthViewModel(
         }
     }
 
-    private fun startAdminUsersListenerIfNeeded() {
+    private fun startAdminUsersListenerIfNeeded(force: Boolean = false) {
         if (adminUsersJob?.isActive == true) return
+        if (!force && _adminState.value.error != null) return
         _adminState.update { it.copy(isLoading = true, error = null) }
         adminUsersJob = viewModelScope.launch {
             repository.observeAllUsers()
@@ -561,6 +657,10 @@ class AuthViewModel(
                 "Serviço temporariamente indisponível. Verifique sua conexão e tente novamente."
             FirebaseFirestoreException.Code.UNAUTHENTICATED ->
                 "Sessão expirada. Faça login novamente."
+            FirebaseFirestoreException.Code.NOT_FOUND ->
+                "Usuário não encontrado. Atualize a lista e tente novamente."
+            FirebaseFirestoreException.Code.FAILED_PRECONDITION ->
+                "Não foi possível consultar os usuários no momento. Tente atualizar."
             else -> error.message ?: "Não foi possível concluir a operação."
         }
     }

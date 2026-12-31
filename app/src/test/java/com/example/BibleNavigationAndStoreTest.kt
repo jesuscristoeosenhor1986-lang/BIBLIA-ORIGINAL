@@ -3,6 +3,7 @@ package com.example
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -145,12 +146,26 @@ class BibleNavigationAndStoreTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.waitUntil(timeoutMillis = 10_000L) {
-            composeTestRule.onAllNodesWithText("Êxodo 2").fetchSemanticsNodes().isNotEmpty()
+            composeTestRule.onAllNodesWithTag("pick_whole_chapter_2_2").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.onNodeWithTag("chapter_picker_back_to_chapters").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("pick_chapter_2_2").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.waitUntil(timeoutMillis = 10_000L) {
+            composeTestRule.onAllNodesWithTag("pick_whole_chapter_2_2").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.onNodeWithTag("pick_whole_chapter_2_2").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.waitUntil(timeoutMillis = 10_000L) {
+            composeTestRule.onAllNodesWithTag("verse_card_full_2_2_1").fetchSemanticsNodes().isNotEmpty()
         }
         composeTestRule.onAllNodesWithText("Êxodo 2")[0].assertIsDisplayed()
         composeTestRule.onNodeWithTag("verse_card_full_2_2_1").assertIsDisplayed()
 
-        // Navigate back, filter for Revelation (NT) and open chapter 22
+        // Navigate back, filter for Revelation (NT) and open chapter 22 verse 1 via verse grid
         composeTestRule.onNodeWithTag("reader_back_button").performClick()
         composeTestRule.waitForIdle()
 
@@ -170,10 +185,38 @@ class BibleNavigationAndStoreTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.waitUntil(timeoutMillis = 10_000L) {
-            composeTestRule.onAllNodesWithText("Apocalipse 22").fetchSemanticsNodes().isNotEmpty()
+            composeTestRule.onAllNodesWithTag("pick_verse_66_22_1").fetchSemanticsNodes().isNotEmpty()
         }
-        composeTestRule.onAllNodesWithText("Apocalipse 22")[0].assertIsDisplayed()
+        composeTestRule.onNodeWithTag("verse_picker_grid").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("pick_verse_66_22_1").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.waitUntil(timeoutMillis = 10_000L) {
+            composeTestRule.onAllNodesWithTag("verse_card_full_66_22_1").fetchSemanticsNodes().isNotEmpty() &&
+                composeTestRule.onAllNodesWithTag("reader_chapter_picker_trigger").fetchSemanticsNodes().isNotEmpty()
+        }
         composeTestRule.onNodeWithTag("verse_card_full_66_22_1").assertIsDisplayed()
+
+        // Reopen chapter picker inside ReaderScreen and jump to verse 5 in the same chapter
+        composeTestRule.onNodeWithTag("reader_chapter_picker_trigger").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("chapter_picker_grid").performScrollToKey(22)
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("pick_chapter_66_22").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.waitUntil(timeoutMillis = 10_000L) {
+            composeTestRule.onAllNodesWithTag("pick_verse_66_22_5").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.onNodeWithTag("pick_verse_66_22_5").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.waitUntil(timeoutMillis = 10_000L) {
+            composeTestRule.onAllNodesWithTag("verse_card_full_66_22_5").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.onNodeWithTag("verse_card_full_66_22_5").assertIsDisplayed()
     }
 
     @Test

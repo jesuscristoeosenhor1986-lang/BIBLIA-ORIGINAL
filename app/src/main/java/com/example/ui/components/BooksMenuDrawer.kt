@@ -32,21 +32,26 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -75,6 +80,8 @@ fun BooksMenuDrawerSheet(
     activePassageId: String,
     curatedChaptersByBook: Map<Int, Set<Int>>,
     onSelectChapter: (Int, Int) -> Unit,
+    loadVerseNumbers: (suspend (Int, Int) -> List<Int>)? = null,
+    onSelectVerse: ((Int, Int, Int) -> Unit)? = null,
     onClose: () -> Unit
 ) {
     var searchText by rememberSaveable { mutableStateOf("") }
@@ -82,6 +89,18 @@ fun BooksMenuDrawerSheet(
     val activePair = remember(activePassageId) { BibleCatalog.parseChapterId(activePassageId) }
     var expandedBookOrder by rememberSaveable(activePair?.first) {
         mutableStateOf<Int?>(null)
+    }
+    var selectedChapterPair by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var drawerVerseNumbers by remember { mutableStateOf<List<Int>>(emptyList()) }
+    var isLoadingDrawerVerses by remember { mutableStateOf(false) }
+    val supportsVerseStep = loadVerseNumbers != null && onSelectVerse != null
+
+    LaunchedEffect(selectedChapterPair) {
+        val target = selectedChapterPair ?: return@LaunchedEffect
+        if (loadVerseNumbers == null) return@LaunchedEffect
+        isLoadingDrawerVerses = true
+        drawerVerseNumbers = loadVerseNumbers(target.first, target.second)
+        isLoadingDrawerVerses = false
     }
 
     val groupedBooks = remember(allBooks, testamentFilter, searchText) {
@@ -293,10 +312,19 @@ fun BooksMenuDrawerSheet(
                                         .heightIn(min = 50.dp)
                                         .clip(RoundedCornerShape(12.dp))
                                         .clickable {
-                                            if (book.chapterCount == 1) {
+                                            if (book.chapterCount == 1 && !supportsVerseStep) {
                                                 onSelectChapter(book.order, 1)
+                                            } else if (book.chapterCount == 1 && supportsVerseStep) {
+                                                if (isExpanded && selectedChapterPair == (book.order to 1)) {
+                                                    expandedBookOrder = null
+                                                    selectedChapterPair = null
+                                                } else {
+                                                    expandedBookOrder = book.order
+                                                    selectedChapterPair = book.order to 1
+                                                }
                                             } else {
                                                 expandedBookOrder = if (isExpanded) null else book.order
+                                                selectedChapterPair = null
                                             }
                                         }
                                         .testTag("drawer_book_item_${book.order}"),
@@ -381,57 +409,162 @@ fun BooksMenuDrawerSheet(
                                 }
 
                                 AnimatedVisibility(
-                                    visible = isExpanded && book.chapterCount > 1,
+                                    visible = isExpanded && (book.chapterCount > 1 || supportsVerseStep),
                                     enter = fadeIn() + expandVertically(),
                                     exit = fadeOut() + shrinkVertically()
                                 ) {
-                                    FlowRow(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 10.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        for (ch in 1..book.chapterCount) {
-                                            val isCurrentChapter = isActiveBook && activePair?.second == ch
-                                            val hasNotes = ch in curatedChapters
-                                            Surface(
-                                                onClick = { onSelectChapter(book.order, ch) },
-                                                modifier = Modifier
-                                                    .size(48.dp)
-                                                    .testTag("drawer_chapter_${book.order}_$ch"),
-                                                shape = RoundedCornerShape(10.dp),
-                                                color = when {
-                                                    isCurrentChapter -> accent
-                                                    hasNotes -> accent.copy(alpha = 0.14f)
-                                                    else -> MaterialTheme.colorScheme.surfaceContainerLow
-                                                },
-                                                border = BorderStroke(
-                                                    width = if (isCurrentChapter || hasNotes) 1.dp else 0.5.dp,
-                                                    color = if (isCurrentChapter || hasNotes) {
-                                                        accent.copy(alpha = if (isCurrentChapter) 1f else 0.5f)
-                                                    } else {
-                                                        MaterialTheme.colorScheme.outlineVariant
-                                                    }
-                                                )
+                                    val activeVerseChapter = selectedChapterPair?.takeIf { it.first == book.order }?.second
+                                    if (activeVerseChapter != null && supportsVerseStep) {
+                                        Column(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 10.dp),
+                                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                Box(contentAlignment = Alignment.Center) {
+                                                if (book.chapterCount > 1) {
+                                                    TextButton(
+                                                        onClick = { selectedChapterPair = null },
+                                                        modifier = Modifier
+                                                            .heightIn(min = 48.dp)
+                                                            .testTag("drawer_back_to_chapters_${book.order}")
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                                            contentDescription = "Voltar aos capítulos",
+                                                            modifier = Modifier.size(16.dp)
+                                                        )
+                                                        Spacer(modifier = Modifier.width(4.dp))
+                                                        Text("Cap. $activeVerseChapter")
+                                                    }
+                                                } else {
                                                     Text(
-                                                        text = "$ch",
-                                                        style = MaterialTheme.typography.labelLarge.copy(
-                                                            fontWeight = if (isCurrentChapter || hasNotes) {
-                                                                FontWeight.Bold
-                                                            } else {
-                                                                FontWeight.Medium
+                                                        text = "Versículos",
+                                                        style = MaterialTheme.typography.labelLarge,
+                                                        color = accent,
+                                                        modifier = Modifier.padding(start = 4.dp)
+                                                    )
+                                                }
+                                                OutlinedButton(
+                                                    onClick = {
+                                                        selectedChapterPair = null
+                                                        onSelectChapter(book.order, activeVerseChapter)
+                                                    },
+                                                    modifier = Modifier
+                                                        .heightIn(min = 48.dp)
+                                                        .testTag("drawer_whole_chapter_${book.order}_$activeVerseChapter"),
+                                                    shape = RoundedCornerShape(10.dp)
+                                                ) {
+                                                    Text("Cap. inteiro")
+                                                }
+                                            }
+
+                                            if (isLoadingDrawerVerses) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(vertical = 12.dp),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    CircularProgressIndicator(
+                                                        modifier = Modifier.size(22.dp),
+                                                        strokeWidth = 2.dp,
+                                                        color = accent
+                                                    )
+                                                }
+                                            } else {
+                                                FlowRow(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                                ) {
+                                                    drawerVerseNumbers.forEach { verseNum ->
+                                                        Surface(
+                                                            onClick = {
+                                                                selectedChapterPair = null
+                                                                onSelectVerse?.invoke(book.order, activeVerseChapter, verseNum)
                                                             },
-                                                            fontFeatureSettings = "tnum"
-                                                        ),
-                                                        color = if (isCurrentChapter) {
-                                                            MaterialTheme.colorScheme.surface
+                                                            modifier = Modifier
+                                                                .size(48.dp)
+                                                                .testTag("drawer_verse_${book.order}_${activeVerseChapter}_$verseNum"),
+                                                            shape = RoundedCornerShape(10.dp),
+                                                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                                            border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
+                                                        ) {
+                                                            Box(contentAlignment = Alignment.Center) {
+                                                                Text(
+                                                                    text = "$verseNum",
+                                                                    style = MaterialTheme.typography.labelLarge.copy(
+                                                                        fontWeight = FontWeight.Medium,
+                                                                        fontFeatureSettings = "tnum"
+                                                                    ),
+                                                                    color = MaterialTheme.colorScheme.onSurface
+                                                                )
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    } else {
+                                        FlowRow(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(start = 10.dp, end = 6.dp, top = 6.dp, bottom = 10.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            for (ch in 1..book.chapterCount) {
+                                                val isCurrentChapter = isActiveBook && activePair?.second == ch
+                                                val hasNotes = ch in curatedChapters
+                                                Surface(
+                                                    onClick = {
+                                                        if (supportsVerseStep) {
+                                                            selectedChapterPair = book.order to ch
                                                         } else {
-                                                            MaterialTheme.colorScheme.onSurface
+                                                            onSelectChapter(book.order, ch)
+                                                        }
+                                                    },
+                                                    modifier = Modifier
+                                                        .size(48.dp)
+                                                        .testTag("drawer_chapter_${book.order}_$ch"),
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    color = when {
+                                                        isCurrentChapter -> accent
+                                                        hasNotes -> accent.copy(alpha = 0.14f)
+                                                        else -> MaterialTheme.colorScheme.surfaceContainerLow
+                                                    },
+                                                    border = BorderStroke(
+                                                        width = if (isCurrentChapter || hasNotes) 1.dp else 0.5.dp,
+                                                        color = if (isCurrentChapter || hasNotes) {
+                                                            accent.copy(alpha = if (isCurrentChapter) 1f else 0.5f)
+                                                        } else {
+                                                            MaterialTheme.colorScheme.outlineVariant
                                                         }
                                                     )
+                                                ) {
+                                                    Box(contentAlignment = Alignment.Center) {
+                                                        Text(
+                                                            text = "$ch",
+                                                            style = MaterialTheme.typography.labelLarge.copy(
+                                                                fontWeight = if (isCurrentChapter || hasNotes) {
+                                                                    FontWeight.Bold
+                                                                } else {
+                                                                    FontWeight.Medium
+                                                                },
+                                                                fontFeatureSettings = "tnum"
+                                                            ),
+                                                            color = if (isCurrentChapter) {
+                                                                MaterialTheme.colorScheme.surface
+                                                            } else {
+                                                                MaterialTheme.colorScheme.onSurface
+                                                            }
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }

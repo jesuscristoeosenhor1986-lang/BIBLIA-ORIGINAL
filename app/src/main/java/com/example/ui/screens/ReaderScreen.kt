@@ -87,6 +87,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -139,6 +140,7 @@ import com.example.data.model.VoiceEngineMode
 import com.example.data.remote.AudioPlaybackState
 import com.example.data.remote.AudioStatus
 import com.example.data.remote.LexiconEntryPtBr
+import com.example.data.remote.SchoolsAnalysisLens
 import com.example.data.remote.VerseAnalysisFocus
 import com.example.ui.ChapterTranslationState
 import com.example.ui.VerseAnalysisUiState
@@ -205,9 +207,11 @@ fun ReaderScreen(
     onRetryAudio: () -> Unit = {},
     onStopAudio: () -> Unit = {},
     verseAnalysisFocus: VerseAnalysisFocus = VerseAnalysisFocus.EXEGESIS,
+    schoolsAnalysisLens: SchoolsAnalysisLens = SchoolsAnalysisLens.ALL,
     verseAnalysisState: VerseAnalysisUiState = VerseAnalysisUiState.Idle,
-    onAnalyzeVerse: (Passage, Verse, VerseAnalysisFocus) -> Unit = { _, _, _ -> },
+    onAnalyzeVerse: (Passage, Verse, VerseAnalysisFocus, SchoolsAnalysisLens) -> Unit = { _, _, _, _ -> },
     onClearVerseAnalysis: () -> Unit = {},
+    onOpenTheologicalSchools: (String) -> Unit = {},
     chapterCulturalState: VerseAnalysisUiState = VerseAnalysisUiState.Idle,
     onAnalyzeChapterCulture: (Passage, Boolean) -> Unit = { _, _ -> },
     onClearChapterCulture: () -> Unit = {},
@@ -238,7 +242,8 @@ fun ReaderScreen(
     onLoadVerseStudyDetails: (Passage, Verse, String) -> Unit = { _, _, _ -> },
     onClearVerseStudyDetails: () -> Unit = {},
     onOpenThematicConcordance: () -> Unit = {},
-    onOpenParallelVerse: (String, String) -> Unit = { pId, _ -> onOpenPassage(pId) }
+    onOpenParallelVerse: (String, String) -> Unit = { pId, _ -> onOpenPassage(pId) },
+    loadVerseNumbers: (suspend (Int, Int) -> List<Int>)? = null
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -277,9 +282,13 @@ fun ReaderScreen(
     val needsPtBrTranslation = FullBibleStore.needsPtBrTranslation(passage.bookOrder)
     val isOldTestament = passage.testament == Testament.OLD
 
-    LaunchedEffect(passage.id, focusVerseId, needsPtBrTranslation) {
-        if (focusVerseId != null) {
-            val idx = passage.verses.indexOfFirst { it.id == focusVerseId }
+    var activeFocusVerseId by remember(passage.id, focusVerseId) { mutableStateOf(focusVerseId) }
+    var focusScrollToken by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(passage.id, activeFocusVerseId, focusScrollToken, needsPtBrTranslation) {
+        val targetVerseId = activeFocusVerseId
+        if (targetVerseId != null) {
+            val idx = passage.verses.indexOfFirst { it.id == targetVerseId }
             if (idx >= 0) {
                 val headerOffset = if (needsPtBrTranslation) 2 else 1
                 listState.animateScrollToItem(idx + headerOffset)
@@ -538,67 +547,19 @@ fun ReaderScreen(
                                 }
                             }
 
-                            HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-
-                            DropdownMenuItem(
-                                text = { Text("Ver todas as versões (1.500+)…") },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Language,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                },
-                                onClick = {
-                                    showVersionDropdown = false
-                                    onOpenTranslationsHub()
-                                },
-                                modifier = Modifier.testTag("dropdown_open_translations_hub")
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Concordância Temática") },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Outlined.AccountTree,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                },
-                                onClick = {
-                                    showVersionDropdown = false
-                                    onOpenThematicConcordance()
-                                },
-                                modifier = Modifier.testTag("dropdown_open_thematic_concordance")
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Guia do Alfabeto") },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Outlined.School,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                },
-                                onClick = {
-                                    showVersionDropdown = false
-                                    onOpenAlphabetGuide(passage.testament)
-                                }
-                            )
                         }
                     }
 
                     IconButton(
-                        onClick = {
-                            showChapterCultureSheet = true
-                            onAnalyzeChapterCulture(passage, false)
-                        },
-                        modifier = Modifier.testTag("reader_cultural_button")
+                        onClick = { onOpenTheologicalSchools(passage.referenceLabel) },
+                        modifier = Modifier.testTag("reader_schools_button")
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.AccountBalance,
-                            contentDescription = "Contexto cultural do capítulo"
+                            contentDescription = "Escolas Teológicas"
                         )
                     }
+
                     IconButton(
                         onClick = { showSettingsSheet = true },
                         modifier = Modifier.testTag("reader_settings_button")
@@ -682,7 +643,9 @@ fun ReaderScreen(
                     .fillMaxSize()
                     .widthIn(max = 680.dp),
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(
+                    if (settings.displayMode == DisplayMode.PORTUGUESE_ONLY) 6.dp else 10.dp
+                )
             ) {
                 item(key = "header") {
                     PassageHeaderCard(
@@ -746,7 +709,7 @@ fun ReaderScreen(
                         audioState = audioState,
                         isBookmarked = isBookmarked,
                         highlight = highlight,
-                        isFocused = verse.id == focusVerseId,
+                        isFocused = verse.id == activeFocusVerseId,
                         parallelCount = parallelCount,
                         parentheticalCount = parenCount,
                         onOpenParentheticals = {
@@ -760,6 +723,7 @@ fun ReaderScreen(
                         onWordClick = { selectedWord = it },
                         onSpeakOriginal = { onSpeakVerseOriginal(passage, effectiveVerse) },
                         onSpeakPortuguese = { onSpeakVersePortuguese(passage, effectiveVerse) },
+                        onStopAudio = onStopAudio,
                         onSpeakHebrewStyle = onSpeakHebrewTradition,
                         onOpenKetivQere = {
                             if (masoreticData != null && masoreticData.ketivQere.isNotEmpty()) {
@@ -775,7 +739,11 @@ fun ReaderScreen(
                         },
                         onAnalyzeWithAi = {
                             analyzingVerse = effectiveVerse
-                            onAnalyzeVerse(passage, effectiveVerse, verseAnalysisFocus)
+                            onAnalyzeVerse(passage, effectiveVerse, verseAnalysisFocus, schoolsAnalysisLens)
+                        },
+                        onAnalyzeWithSchools = {
+                            analyzingVerse = effectiveVerse
+                            onAnalyzeVerse(passage, effectiveVerse, VerseAnalysisFocus.THEOLOGICAL_SCHOOLS, schoolsAnalysisLens)
                         },
                         onToggleBookmark = { onToggleBookmark(verse.id) },
                         onSetHighlight = { color -> onSetHighlight(verse.id, color) },
@@ -845,11 +813,18 @@ fun ReaderScreen(
             verse = targetVerse,
             selectedFocus = verseAnalysisFocus,
             analysisState = verseAnalysisState,
+            activeSchoolsLens = schoolsAnalysisLens,
             onSelectFocus = { focus ->
-                onAnalyzeVerse(passage, targetVerse, focus)
+                onAnalyzeVerse(passage, targetVerse, focus, schoolsAnalysisLens)
+            },
+            onSelectSchoolsLens = { lens ->
+                onAnalyzeVerse(passage, targetVerse, VerseAnalysisFocus.THEOLOGICAL_SCHOOLS, lens)
+            },
+            onOpenSchoolsCatalog = {
+                onOpenTheologicalSchools("${passage.bookNamePt} ${passage.chapter}:${targetVerse.number}")
             },
             onRetry = {
-                onAnalyzeVerse(passage, targetVerse, verseAnalysisFocus)
+                onAnalyzeVerse(passage, targetVerse, verseAnalysisFocus, schoolsAnalysisLens)
             },
             onDismiss = {
                 analyzingVerse = null
@@ -890,11 +865,26 @@ fun ReaderScreen(
             ChapterPickerSheet(
                 book = book,
                 currentChapter = passage.chapter,
+                currentVerse = activeFocusVerseId?.let { FullBibleStore.parseFullVerseId(it)?.third },
                 curatedChapters = curatedChapters,
                 onSelectChapter = { ch ->
                     showChapterPicker = false
                     if (ch != passage.chapter) {
                         onOpenPassage(BibleCatalog.chapterId(book.order, ch))
+                    } else {
+                        activeFocusVerseId = null
+                        focusScrollToken++
+                    }
+                },
+                loadVerseNumbers = loadVerseNumbers,
+                onSelectVerse = { ch, v ->
+                    showChapterPicker = false
+                    val targetVerseId = FullBibleStore.fullVerseId(book.order, ch, v)
+                    if (ch == passage.chapter) {
+                        activeFocusVerseId = targetVerseId
+                        focusScrollToken++
+                    } else {
+                        onOpenParallelVerse(BibleCatalog.chapterId(book.order, ch), targetVerseId)
                     }
                 },
                 onOpenBooksMenu = onOpenBooksMenu,
@@ -1043,6 +1033,7 @@ fun ReaderScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PassageHeaderCard(
     passage: Passage,
@@ -1062,7 +1053,7 @@ private fun PassageHeaderCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 2.dp, bottom = 2.dp)
+            .padding(top = 2.dp, bottom = 4.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1093,61 +1084,12 @@ private fun PassageHeaderCard(
             overflow = TextOverflow.Ellipsis
         )
 
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(8.dp))
 
-        // Compact Testament-specific cultural context pill (48dp touch target)
-        Surface(
-            onClick = onOpenChapterCulture,
-            color = testamentContainerColor(passage.testament).copy(alpha = 0.65f),
-            shape = RoundedCornerShape(12.dp),
-            border = BorderStroke(0.75.dp, accent.copy(alpha = 0.35f)),
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .testTag("reader_cultural_banner")
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.AccountBalance,
-                    contentDescription = null,
-                    tint = accent,
-                    modifier = Modifier.size(18.dp)
-                )
-                Text(
-                    text = when (passage.testament) {
-                        Testament.OLD -> "Contexto Cultural · Cultura Judaica (AT)"
-                        Testament.NEW -> "Contexto Cultural · Judaica, Grega e Romana (NT)"
-                        Testament.APOCRYPHA -> "Contexto Cultural · 2º Templo e Septuaginta (LXX)"
-                    },
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                    color = testamentOnContainerColor(passage.testament),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Icon(
-                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                    contentDescription = "Abrir contexto cultural",
-                    tint = accent,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(4.dp))
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             DisplayMode.entries.forEach { mode ->
                 FilterChip(
@@ -1165,26 +1107,13 @@ private fun PassageHeaderCard(
             }
         }
 
-        if (passage.testament == Testament.OLD) {
-            Spacer(modifier = Modifier.height(4.dp))
-            MasoreticModeBar(
-                displayMode = masoreticDisplayMode,
-                pronunciationViewMode = pronunciationViewMode,
-                accentColor = accent,
-                onDisplayModeChange = onMasoreticDisplayModeChange,
-                onPronunciationViewModeChange = onPronunciationViewModeChange,
-                onOpenSymbolGuide = onOpenMasoreticSymbolGuide,
-                onOpenMasoreticHub = onOpenMasoreticHub
-            )
-        }
-
         if (displayMode == DisplayMode.INTERLINEAR) {
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = when (passage.testament) {
-                    Testament.OLD -> "Toque em uma palavra para ver o léxico (←)."
-                    Testament.NEW -> "Toque em uma palavra grega para abrir o léxico."
-                    Testament.APOCRYPHA -> "Septuaginta (LXX). Use a IA para morfologia e exegese."
+                    Testament.OLD -> "Toque em uma palavra para ver detalhes (←)."
+                    Testament.NEW -> "Toque em uma palavra grega para ver detalhes."
+                    Testament.APOCRYPHA -> "Septuaginta (LXX). Toque em uma palavra para ver detalhes."
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = accent,
@@ -1213,58 +1142,129 @@ private fun VerseStudyCard(
     onWordClick: (InterlinearWord) -> Unit,
     onSpeakOriginal: () -> Unit,
     onSpeakPortuguese: () -> Unit,
+    onStopAudio: () -> Unit = {},
     onSpeakHebrewStyle: (String, String, String, HebrewPronunciationStyle) -> Unit,
     onOpenKetivQere: () -> Unit,
     onOpenPauseInfo: (MasoreticPauseMark) -> Unit,
     onCompareTranslations: () -> Unit,
     onAnalyzeWithAi: () -> Unit,
+    onAnalyzeWithSchools: () -> Unit = {},
     onToggleBookmark: () -> Unit,
     onSetHighlight: (HighlightColor) -> Unit,
     onCopyVerse: () -> Unit
 ) {
     val accent = testamentAccentColor(passage.testament)
-    val highlightTint = highlightColorValue(highlight)
-    val stripeColor = highlightTint ?: accent.copy(alpha = if (isFocused) 1f else 0.45f)
-    val cardBackground = highlightTint?.copy(alpha = 0.11f) ?: MaterialTheme.colorScheme.surface
-    var showNote by remember(settings.showStudyNotes) { mutableStateOf(settings.showStudyNotes) }
+    val stripeColor = accent.copy(alpha = if (isFocused) 1f else 0.45f)
     val scale = settings.fontScale
-
-    val phoneticPt = remember(
+    val origTargetId = "verse:${verse.id}:orig"
+    val ptTargetId = "verse:${verse.id}:pt"
+    val isPlayingOrig = audioState.targetId == origTargetId &&
+        (audioState.status == AudioStatus.PLAYING || audioState.status == AudioStatus.LOADING)
+    val isPlayingPt = audioState.targetId == ptTargetId &&
+        (audioState.status == AudioStatus.PLAYING || audioState.status == AudioStatus.LOADING)
+    val showPhonetic = settings.pronunciationTextMode != PronunciationTextMode.TRANSLIT_ONLY
+    val showTranslit = settings.pronunciationTextMode != PronunciationTextMode.PHONETIC_PT_ONLY
+    val versePhonetic = remember(
         verse.originalText,
+        masoreticData?.wlcFull,
         passage.testament,
         settings.hebrewPronunciation,
-        settings.greekPronunciation
+        settings.greekPronunciation,
+        showPhonetic
     ) {
-        PhoneticPronunciationEngine.pronounce(
-            originalText = verse.originalText,
-            testament = passage.testament,
-            hebrewStyle = settings.hebrewPronunciation,
-            greekStyle = settings.greekPronunciation
-        )
+        if (!showPhonetic) {
+            ""
+        } else if (masoreticData != null && masoreticData.wlcFull.isNotBlank()) {
+            MasoreticProcessor.pronounceWithPauses(masoreticData.wlcFull, settings.hebrewPronunciation)
+        } else if (verse.originalText.isNotBlank()) {
+            PhoneticPronunciationEngine.pronounce(
+                originalText = verse.originalText,
+                testament = passage.testament,
+                hebrewStyle = settings.hebrewPronunciation,
+                greekStyle = settings.greekPronunciation
+            )
+        } else {
+            ""
+        }
     }
     val traditionLabel = if (passage.testament == Testament.OLD) {
         settings.hebrewPronunciation.label
     } else {
         settings.greekPronunciation.label
     }
-    val showPhoneticBlock = phoneticPt.isNotBlank() &&
-        settings.pronunciationTextMode != PronunciationTextMode.TRANSLIT_ONLY
-    val showTranslitLine = settings.pronunciationTextMode != PronunciationTextMode.PHONETIC_PT_ONLY ||
-        phoneticPt.isBlank()
 
-    val origTargetId = "verse:${verse.id}:orig"
-    val ptTargetId = "verse:${verse.id}:pt"
-    val isOrigLoading = audioState.targetId == origTargetId && audioState.status == AudioStatus.LOADING
-    val isOrigPlaying = audioState.targetId == origTargetId && audioState.status == AudioStatus.PLAYING
-    val isPtLoading = audioState.targetId == ptTargetId && audioState.status == AudioStatus.LOADING
-    val isPtPlaying = audioState.targetId == ptTargetId && audioState.status == AudioStatus.PLAYING
-    val origLangShort = if (passage.testament == Testament.OLD) "Hebraico" else "Grego"
+    if (settings.displayMode == DisplayMode.PORTUGUESE_ONLY) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("verse_card_${verse.id}"),
+            color = if (isFocused) {
+                accent.copy(alpha = 0.08f)
+            } else {
+                MaterialTheme.colorScheme.surface
+            },
+            shape = RoundedCornerShape(14.dp),
+            border = if (isFocused) {
+                BorderStroke(1.25.dp, accent)
+            } else {
+                BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+            }
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "${verse.number}",
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                    color = accent,
+                    modifier = Modifier.padding(top = 6.dp)
+                )
+                Text(
+                    text = verse.ptBrText,
+                    fontFamily = EditorialSerifFamily,
+                    fontSize = (18f * scale).sp,
+                    lineHeight = (28f * scale).sp,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(top = 3.dp, bottom = 3.dp)
+                )
+                IconButton(
+                    onClick = onAnalyzeWithSchools,
+                    modifier = Modifier.testTag("analyze_schools_${verse.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.AccountBalance,
+                        contentDescription = "Analisar com escolas teológicas",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                IconButton(
+                    onClick = { if (isPlayingPt) onStopAudio() else onSpeakPortuguese() },
+                    modifier = Modifier.testTag("speak_pt_${verse.id}")
+                ) {
+                    Icon(
+                        imageVector = if (isPlayingPt) Icons.Filled.Stop else Icons.Outlined.VolumeUp,
+                        contentDescription = if (isPlayingPt) "Parar áudio em português" else "Ouvir em português",
+                        tint = if (isPlayingPt) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+        return
+    }
 
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("verse_card_${verse.id}"),
-        color = cardBackground,
+        color = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(18.dp),
         border = BorderStroke(
             width = if (isFocused) 1.5.dp else 0.75.dp,
@@ -1282,7 +1282,6 @@ private fun VerseStudyCard(
                 }
                 .padding(start = 18.dp, end = 14.dp, top = 8.dp, bottom = 14.dp)
         ) {
-            // Header row: Verse badge + AI/copy/bookmark (dots wrap cleanly below if narrow)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1301,25 +1300,31 @@ private fun VerseStudyCard(
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = onCompareTranslations,
-                        modifier = Modifier.testTag("compare_verse_${verse.id}")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.CompareArrows,
-                            contentDescription = "Comparar traduções",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(19.dp)
-                        )
+                    if (verse.originalText.isNotBlank()) {
+                        IconButton(
+                            onClick = { if (isPlayingOrig) onStopAudio() else onSpeakOriginal() },
+                            modifier = Modifier.testTag("speak_original_${verse.id}")
+                        ) {
+                            Icon(
+                                imageVector = if (isPlayingOrig) Icons.Filled.Stop else Icons.Outlined.RecordVoiceOver,
+                                contentDescription = if (isPlayingOrig) {
+                                    "Parar pronúncia original"
+                                } else {
+                                    "Ouvir pronúncia no original"
+                                },
+                                tint = if (isPlayingOrig) accent else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
                     }
                     IconButton(
-                        onClick = onAnalyzeWithAi,
-                        modifier = Modifier.testTag("ai_verse_${verse.id}")
+                        onClick = { if (isPlayingPt) onStopAudio() else onSpeakPortuguese() },
+                        modifier = Modifier.testTag("speak_pt_${verse.id}")
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.AutoAwesome,
-                            contentDescription = "Analisar versículo com IA",
-                            tint = accent,
+                            imageVector = if (isPlayingPt) Icons.Filled.Stop else Icons.Outlined.VolumeUp,
+                            contentDescription = if (isPlayingPt) "Parar áudio em português" else "Ouvir em português",
+                            tint = if (isPlayingPt) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(19.dp)
                         )
                     }
@@ -1334,531 +1339,173 @@ private fun VerseStudyCard(
                             modifier = Modifier.size(18.dp)
                         )
                     }
-                    IconButton(
-                        onClick = onToggleBookmark,
-                        modifier = Modifier.testTag("bookmark_verse_${verse.id}")
+                }
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            when (settings.displayMode) {
+                DisplayMode.INTERLINEAR -> {
+                    val isRtl = passage.testament == Testament.OLD
+                    CompositionLocalProvider(
+                        LocalLayoutDirection provides if (isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
                     ) {
-                        Icon(
-                            imageVector = if (isBookmarked) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
-                            contentDescription = if (isBookmarked) "Remover marcador" else "Salvar versículo",
-                            tint = if (isBookmarked) accent else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
-                        )
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            verse.words.forEach { word ->
+                                InterlinearWordChip(
+                                    word = word,
+                                    testament = passage.testament,
+                                    settings = settings,
+                                    fontScale = scale,
+                                    onClick = { onWordClick(word) }
+                                )
+                            }
+                        }
                     }
                 }
-            }
 
-            // Subtle highlight color selector row (never overflows or squeezes verse badge)
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                listOf(
-                    HighlightColor.GOLD,
-                    HighlightColor.OLIVE,
-                    HighlightColor.LAPIS,
-                    HighlightColor.TERRACOTTA
-                ).forEach { colorOption ->
-                    val swatch = highlightColorValue(colorOption) ?: Color.Transparent
-                    val active = highlight == colorOption
-                    Box(
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .size(if (active) 22.dp else 18.dp)
-                            .clip(CircleShape)
-                            .background(swatch.copy(alpha = if (active) 1f else 0.45f))
-                            .then(
-                                if (active) {
-                                    Modifier.border(
-                                        2.dp,
-                                        MaterialTheme.colorScheme.onSurface,
-                                        CircleShape
-                                    )
-                                } else {
-                                    Modifier
-                                }
-                            )
-                            .clickable { onSetHighlight(colorOption) }
-                            .testTag("highlight_${colorOption.key}_${verse.id}")
-                    )
-                }
-            }
-
-                Spacer(modifier = Modifier.height(6.dp))
-
-                if (masoreticData != null && settings.masoreticDisplayMode == MasoreticDisplayMode.PARALLEL_LXX) {
-                    MasoreticComparisonPanel(
-                        data = masoreticData,
-                        fontScale = scale,
-                        accentColor = accent,
-                        lxxAccentColor = MaterialTheme.colorScheme.tertiary
-                    )
-                    if (showTranslitLine && verse.transliteration.isNotBlank()) {
+                DisplayMode.PARALLEL -> {
+                    CompositionLocalProvider(
+                        LocalLayoutDirection provides if (passage.testament == Testament.OLD) {
+                            LayoutDirection.Rtl
+                        } else {
+                            LayoutDirection.Ltr
+                        }
+                    ) {
+                        Text(
+                            text = verse.originalText,
+                            fontFamily = if (passage.testament == Testament.OLD) {
+                                HebrewScriptFamily
+                            } else {
+                                GreekScriptFamily
+                            },
+                            fontSize = ((if (passage.testament == Testament.OLD) 24f else 19f) * scale).sp,
+                            lineHeight = ((if (passage.testament == Testament.OLD) 40f else 28f) * scale).sp,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    if (showTranslit && verse.transliteration.isNotBlank()) {
                         Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = "Transliteração",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = PronunciationSansFamily,
+                                letterSpacing = 0.4.sp
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
                         TransliterationLine(
                             text = verse.transliteration,
                             color = accent,
-                            fontSize = (15f * scale).sp,
-                            lineHeight = (22f * scale).sp
+                            fontSize = (15.5f * scale).sp,
+                            lineHeight = (23f * scale).sp
                         )
                     }
-                } else {
-                    when (settings.displayMode) {
-                        DisplayMode.INTERLINEAR -> {
-                            // When OT uses Consonantal or Full Cantillation, display the Masoretic strip above word chips
-                            if (masoreticData != null && settings.showOriginalScript &&
-                                settings.masoreticDisplayMode != MasoreticDisplayMode.NIQQUD
-                            ) {
-                                val displayedHeb = MasoreticProcessor.textForMode(
-                                    masoreticData,
-                                    settings.masoreticDisplayMode
-                                )
-                                Surface(
-                                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                                    shape = RoundedCornerShape(12.dp),
-                                    border = BorderStroke(0.5.dp, accent.copy(alpha = 0.28f)),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Column(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        Text(
-                                            text = settings.masoreticDisplayMode.label,
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontWeight = FontWeight.Bold
-                                            ),
-                                            color = accent
-                                        )
-                                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                                            Text(
-                                                text = displayedHeb,
-                                                fontFamily = HebrewScriptFamily,
-                                                fontSize = (24f * scale).sp,
-                                                lineHeight = (40f * scale).sp,
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                                modifier = Modifier.fillMaxWidth()
-                                            )
-                                        }
-                                    }
-                                }
-                                Spacer(modifier = Modifier.height(8.dp))
-                            }
-                            val isRtl = passage.testament == Testament.OLD
-                            CompositionLocalProvider(
-                                LocalLayoutDirection provides if (isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
-                            ) {
-                                FlowRow(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    verse.words.forEach { word ->
-                                        val wordDisplay = if (masoreticData != null && passage.testament == Testament.OLD) {
-                                            when (settings.masoreticDisplayMode) {
-                                                MasoreticDisplayMode.CONSONANTAL -> word.copy(
-                                                    original = MasoreticProcessor.stripVowelsAndTeamim(word.original)
-                                                )
-                                                else -> word
-                                            }
-                                        } else {
-                                            word
-                                        }
-                                        InterlinearWordChip(
-                                            word = wordDisplay,
-                                            testament = passage.testament,
-                                            settings = settings,
-                                            fontScale = scale,
-                                            onClick = { onWordClick(word) }
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        DisplayMode.PARALLEL -> {
-                            if (settings.showOriginalScript) {
-                                val displayedOrig = masoreticData?.let {
-                                    MasoreticProcessor.textForMode(it, settings.masoreticDisplayMode)
-                                } ?: verse.originalText
-                                CompositionLocalProvider(
-                                    LocalLayoutDirection provides if (passage.testament == Testament.OLD) {
-                                        LayoutDirection.Rtl
-                                    } else {
-                                        LayoutDirection.Ltr
-                                    }
-                                ) {
-                                    Text(
-                                        text = displayedOrig,
-                                        fontFamily = if (passage.testament == Testament.OLD) {
-                                            HebrewScriptFamily
-                                        } else {
-                                            GreekScriptFamily
-                                        },
-                                        fontSize = ((if (passage.testament == Testament.OLD) 24f else 19f) * scale).sp,
-                                        lineHeight = ((if (passage.testament == Testament.OLD) 40f else 28f) * scale).sp,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                }
-                                Spacer(modifier = Modifier.height(8.dp))
-                            }
-
-                            if (showTranslitLine && verse.transliteration.isNotBlank()) {
-                                Text(
-                                    text = "Transliteração",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontFamily = PronunciationSansFamily,
-                                        letterSpacing = 0.4.sp
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                TransliterationLine(
-                                    text = verse.transliteration,
-                                    color = accent,
-                                    fontSize = (15.5f * scale).sp,
-                                    lineHeight = (23f * scale).sp
-                                )
-                            }
-                        }
-
-                        DisplayMode.TRANSLIT_PT -> {
-                            if (showTranslitLine && verse.transliteration.isNotBlank()) {
-                                Text(
-                                    text = "Transliteração",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontFamily = PronunciationSansFamily,
-                                        letterSpacing = 0.4.sp
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                TransliterationLine(
-                                    text = verse.transliteration,
-                                    color = accent,
-                                    fontSize = (16f * scale).sp,
-                                    lineHeight = (24f * scale).sp
-                                )
-                            }
-                        }
-                    }
                 }
 
-                if (masoreticData != null) {
-                    MasoreticAnnotationsRow(
-                        data = masoreticData,
-                        verseId = verse.id,
-                        accentColor = accent,
-                        onClickKetivQere = onOpenKetivQere,
-                        onClickPause = onOpenPauseInfo
-                    )
-                }
-
-                if (masoreticData != null && settings.pronunciationTextMode != PronunciationTextMode.TRANSLIT_ONLY) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    DualHebrewPronunciationSection(
-                        wlcText = masoreticData.wlcFull,
-                        verseId = verse.id,
-                        referenceLabel = "${passage.bookNamePt} ${passage.chapter}:${verse.number}",
-                        viewMode = settings.pronunciationViewMode,
-                        accentColor = accent,
-                        fontScale = scale,
-                        audioState = audioState,
-                        onSpeakStyle = onSpeakHebrewStyle
-                    )
-                } else if (showPhoneticBlock) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    OrganizedPronunciationBlock(
-                        phoneticText = phoneticPt,
-                        traditionLabel = traditionLabel,
-                        accentColor = accent,
-                        isHebrewRtlSource = passage.testament == Testament.OLD,
-                        fontScale = scale,
-                        testTag = "verse_phonetic_${verse.id}"
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Spacer(modifier = Modifier.height(10.dp))
-
-                Text(
-                    text = "Português (BR)",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.height(3.dp))
-                val mutedParenColor = MaterialTheme.colorScheme.onSurfaceVariant
-                val styledPtText = remember(verse.ptBrText, mutedParenColor) {
-                    val raw = verse.ptBrText
-                    val parenRegex = Regex("\\([^()]{1,260}\\)|\\[(MET|MTY|HYP|EUP|SIM|IRO|SYD|PRS|RTH|CHI|DOU|SAR|IDM|LIT)\\]")
-                    if (!parenRegex.containsMatchIn(raw)) {
-                        AnnotatedString(raw)
-                    } else {
-                        buildAnnotatedString {
-                            append(raw)
-                            parenRegex.findAll(raw).forEach { match ->
-                                addStyle(
-                                    style = SpanStyle(
-                                        fontStyle = FontStyle.Italic,
-                                        color = mutedParenColor
-                                    ),
-                                    start = match.range.first,
-                                    end = match.range.last + 1
-                                )
-                            }
-                        }
-                    }
-                }
-                Text(
-                    text = styledPtText,
-                    fontFamily = EditorialSerifFamily,
-                    fontSize = (17.5f * scale).sp,
-                    lineHeight = (26.5f * scale).sp,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-
-                // Parenthetical notes & ranked TSK cross-references chips
-                Spacer(modifier = Modifier.height(6.dp))
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Surface(
-                        onClick = onOpenParentheticals,
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (parentheticalCount > 0) {
-                            MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.72f)
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainerLow
-                        },
-                        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier
-                            .minimumInteractiveComponentSize()
-                            .heightIn(min = 34.dp)
-                            .testTag("verse_parentheticals_${verse.id}")
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.Notes,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Text(
-                                text = if (parentheticalCount > 0) "Parênteses ($parentheticalCount)" else "Parênteses",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-
-                    if (parallelCount > 0) {
-                        Surface(
-                            onClick = onOpenParallels,
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
-                            border = BorderStroke(0.5.dp, accent.copy(alpha = 0.35f)),
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .heightIn(min = 34.dp)
-                                .testTag("verse_parallels_${verse.id}")
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.AccountTree,
-                                    contentDescription = null,
-                                    tint = accent,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                                Text(
-                                    text = "Paralelos ($parallelCount)",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                    color = accent
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // Voice playback row: Original (Hebrew/Greek) + PT-BR
-                Spacer(modifier = Modifier.height(12.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (isOrigPlaying) {
-                        FilledTonalButton(
-                            onClick = onSpeakOriginal,
-                            colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = testamentContainerColor(passage.testament),
-                                contentColor = testamentOnContainerColor(passage.testament)
+                DisplayMode.TRANSLIT_PT -> {
+                    if (showTranslit && verse.transliteration.isNotBlank()) {
+                        Text(
+                            text = "Transliteração",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = PronunciationSansFamily,
+                                letterSpacing = 0.4.sp
                             ),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .testTag("listen_orig_${verse.id}")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Stop,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Parar $origLangShort",
-                                maxLines = 2,
-                                textAlign = TextAlign.Center,
-                                overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.labelLarge
-                            )
-                        }
-                    } else {
-                        OutlinedButton(
-                            onClick = onSpeakOriginal,
-                            border = BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = accent),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .testTag("listen_orig_${verse.id}")
-                        ) {
-                            if (isOrigLoading) {
-                                CircularProgressIndicator(
-                                    strokeWidth = 2.dp,
-                                    color = accent,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Outlined.VolumeUp,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Ouvir $origLangShort",
-                                maxLines = 2,
-                                textAlign = TextAlign.Center,
-                                overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.labelLarge
-                            )
-                        }
-                    }
-
-                    if (isPtPlaying) {
-                        FilledTonalButton(
-                            onClick = onSpeakPortuguese,
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .testTag("listen_pt_${verse.id}")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Stop,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Parar PT-BR",
-                                maxLines = 2,
-                                textAlign = TextAlign.Center,
-                                overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.labelLarge
-                            )
-                        }
-                    } else {
-                        OutlinedButton(
-                            onClick = onSpeakPortuguese,
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 48.dp)
-                                .testTag("listen_pt_${verse.id}")
-                        ) {
-                            if (isPtLoading) {
-                                CircularProgressIndicator(
-                                    strokeWidth = 2.dp,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Outlined.VolumeUp,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Ouvir PT-BR",
-                                maxLines = 2,
-                                textAlign = TextAlign.Center,
-                                overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.labelLarge
-                            )
-                        }
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        TransliterationLine(
+                            text = verse.transliteration,
+                            color = accent,
+                            fontSize = (16f * scale).sp,
+                            lineHeight = (24f * scale).sp
+                        )
                     }
                 }
 
-                if (verse.studyNote.isNotBlank()) {
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Surface(
-                        onClick = { showNote = !showNote },
-                        color = MaterialTheme.colorScheme.surfaceContainerLow,
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(12.dp)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Lightbulb,
-                                    contentDescription = null,
-                                    tint = accent,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Text(
-                                    text = if (showNote) "Nota de estudo" else "Ver nota de estudo",
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontWeight = FontWeight.SemiBold
-                                    ),
-                                    color = accent
-                                )
-                            }
-                            AnimatedVisibility(
-                                visible = showNote,
-                                enter = expandVertically() + fadeIn(),
-                                exit = shrinkVertically() + fadeOut()
-                            ) {
-                                Text(
-                                    text = verse.studyNote,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    lineHeight = 19.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(top = 6.dp)
-                                )
-                            }
-                        }
-                    }
+                DisplayMode.PORTUGUESE_ONLY -> Unit
+            }
+
+            if (showPhonetic && versePhonetic.isNotBlank()) {
+                Spacer(modifier = Modifier.height(10.dp))
+                OrganizedPronunciationBlock(
+                    phoneticText = versePhonetic,
+                    traditionLabel = traditionLabel,
+                    accentColor = accent,
+                    isHebrewRtlSource = passage.testament == Testament.OLD,
+                    fontScale = scale,
+                    testTag = "pronunciation_block_${verse.id}"
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Text(
+                text = "Português (BR)",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(3.dp))
+            Text(
+                text = verse.ptBrText,
+                fontFamily = EditorialSerifFamily,
+                fontSize = (17.5f * scale).sp,
+                lineHeight = (26.5f * scale).sp,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(
+                    onClick = onAnalyzeWithSchools,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("analyze_schools_${verse.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.AccountBalance,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Escolas Teológicas",
+                        style = MaterialTheme.typography.labelMedium
+                    )
                 }
+                TextButton(
+                    onClick = onAnalyzeWithAi,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("analyze_ai_${verse.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.AutoAwesome,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Exegese IA",
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
+            }
         }
     }
 }
@@ -1872,30 +1519,6 @@ private fun InterlinearWordChip(
     onClick: () -> Unit
 ) {
     val accent = testamentAccentColor(testament)
-    val wordPhonetic = remember(
-        word.original,
-        testament,
-        settings.hebrewPronunciation,
-        settings.greekPronunciation,
-        settings.pronunciationTextMode
-    ) {
-        if (settings.pronunciationTextMode == PronunciationTextMode.PHONETIC_PT_ONLY) {
-            PhoneticPronunciationEngine.pronounce(
-                originalText = word.original,
-                testament = testament,
-                hebrewStyle = settings.hebrewPronunciation,
-                greekStyle = settings.greekPronunciation
-            )
-        } else {
-            ""
-        }
-    }
-    val subLine = if (settings.pronunciationTextMode == PronunciationTextMode.PHONETIC_PT_ONLY && wordPhonetic.isNotBlank()) {
-        wordPhonetic
-    } else {
-        word.transliteration
-    }
-
     Surface(
         onClick = onClick,
         color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -1910,37 +1533,57 @@ private fun InterlinearWordChip(
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                if (settings.showOriginalScript) {
-                    Text(
-                        text = word.original,
-                        fontFamily = if (testament == Testament.OLD) {
-                            HebrewScriptFamily
-                        } else {
-                            GreekScriptFamily
-                        },
-                        fontSize = ((if (testament == Testament.OLD) 22f else 18f) * fontScale).sp,
-                        lineHeight = ((if (testament == Testament.OLD) 30f else 24f) * fontScale).sp,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(modifier = Modifier.height(3.dp))
+                Text(
+                    text = word.original,
+                    fontFamily = if (testament == Testament.OLD) {
+                        HebrewScriptFamily
+                    } else {
+                        GreekScriptFamily
+                    },
+                    fontSize = ((if (testament == Testament.OLD) 22f else 18f) * fontScale).sp,
+                    lineHeight = ((if (testament == Testament.OLD) 30f else 24f) * fontScale).sp,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center
+                )
+                val showWordPhonetic = settings.pronunciationTextMode != PronunciationTextMode.TRANSLIT_ONLY
+                val showWordTranslit = settings.pronunciationTextMode != PronunciationTextMode.PHONETIC_PT_ONLY
+                val wordPhonetic = remember(
+                    word.original,
+                    testament,
+                    settings.hebrewPronunciation,
+                    settings.greekPronunciation,
+                    showWordPhonetic
+                ) {
+                    if (showWordPhonetic && word.original.isNotBlank()) {
+                        PhoneticPronunciationEngine.pronounce(
+                            originalText = word.original,
+                            testament = testament,
+                            hebrewStyle = settings.hebrewPronunciation,
+                            greekStyle = settings.greekPronunciation
+                        )
+                    } else {
+                        ""
+                    }
                 }
-                if (settings.pronunciationTextMode == PronunciationTextMode.PHONETIC_PT_ONLY && wordPhonetic.isNotBlank()) {
+                if (showWordPhonetic && wordPhonetic.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(3.dp))
                     PhoneticGuideText(
                         phoneticText = wordPhonetic,
                         accentColor = accent,
-                        fontSize = (13.5f * fontScale).sp,
-                        lineHeight = (19f * fontScale).sp
+                        fontSize = (12.5f * fontScale).sp,
+                        lineHeight = (17f * fontScale).sp
                     )
-                } else {
+                }
+                if (showWordTranslit && word.transliteration.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = subLine,
+                        text = word.transliteration,
                         fontFamily = PronunciationSansFamily,
                         fontWeight = FontWeight.Medium,
-                        fontSize = (13.5f * fontScale).sp,
-                        lineHeight = (18.5f * fontScale).sp,
+                        fontSize = (12.5f * fontScale).sp,
+                        lineHeight = (17f * fontScale).sp,
                         letterSpacing = 0.3.sp,
-                        color = accent,
+                        color = if (showWordPhonetic) MaterialTheme.colorScheme.onSurfaceVariant else accent,
                         textAlign = TextAlign.Center
                     )
                 }

@@ -15,7 +15,6 @@ import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.Source
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.awaitClose
@@ -74,17 +73,22 @@ class UserAccessRepository(context: Context) {
     }
 
     fun observeAllUsers(): Flow<List<UserProfile>> = callbackFlow {
-        val registration = usersCol
-            .orderBy("createdAt", Query.Direction.DESCENDING)
-            .addSnapshotListener { snapshot, error ->
-                if (error != null) {
-                    handleFirestoreError(error, OperationType.LIST, "users")
-                    close(error)
-                    return@addSnapshotListener
-                }
-                val list = snapshot?.documents.orEmpty().map { it.toUserProfile() }
-                trySend(list)
+        val registration = usersCol.addSnapshotListener { snapshot, error ->
+            if (error != null) {
+                handleFirestoreError(error, OperationType.LIST, "users")
+                close(error)
+                return@addSnapshotListener
             }
+            val list = snapshot?.documents.orEmpty()
+                .map { it.toUserProfile() }
+                .sortedWith(
+                    compareByDescending<UserProfile> { it.createdAt?.seconds ?: Long.MIN_VALUE }
+                        .thenByDescending { it.createdAt?.nanoseconds ?: 0 }
+                        .thenBy { it.displayName.ifBlank { it.email }.lowercase() }
+                        .thenBy { it.id }
+                )
+            trySend(list)
+        }
         awaitClose { registration.remove() }
     }
 
@@ -102,11 +106,19 @@ class UserAccessRepository(context: Context) {
         churchOrGroup: String?,
         accessNote: String?
     ): Result<UserProfile> = registerMutex.withLock {
-        runCatchingFirestore(
+        val uid = try {
+            requireUserId()
+        } catch (e: Exception) {
+            return@withLock Result.failure(e)
+        }
+        val userPath = "users/$uid"
+        val adminPath = "admins/$uid"
+        val bootstrapAdmin = isBootstrapAdmin(firebaseUser)
+
+        val userWriteResult = runCatchingFirestore(
             operationType = OperationType.WRITE,
-            path = "users/${firebaseUser.uid}"
+            path = userPath
         ) {
-            val uid = requireUserId()
             val email = firebaseUser.email?.trim()
                 ?: throw IllegalStateException("A conta Google não retornou um e-mail válido.")
             val cleanName = displayName.trim().ifBlank {
@@ -120,14 +132,9 @@ class UserAccessRepository(context: Context) {
             val cleanNote = accessNote?.trim()?.takeIf { it.isNotEmpty() }?.take(400)
 
             val userRef = usersCol.document(uid)
-            val existingSnap = try {
-                userRef.get(Source.SERVER).await()
-            } catch (_: Exception) {
-                userRef.get().await()
-            }
-            val bootstrapAdmin = isBootstrapAdmin(firebaseUser)
+            val existingSnap = fetchSnapshotPreferServer(userRef)
 
-            if (!existingSnap.exists()) {
+            if (existingSnap == null || !existingSnap.exists()) {
                 val requireApproval = if (bootstrapAdmin) {
                     false
                 } else {
@@ -146,45 +153,21 @@ class UserAccessRepository(context: Context) {
                     else -> AccessStatus.PENDING
                 }
 
-                val data = buildMap<String, Any?> {
-                    put("userId", uid)
-                    put("email", email)
-                    put("displayName", cleanName)
-                    put("photoUrl", cleanPhoto)
-                    put("churchOrGroup", cleanChurch)
-                    put("accessNote", cleanNote)
-                    put("role", role)
-                    put("status", status)
-                    put("createdAt", FieldValue.serverTimestamp())
-                    put("updatedAt", FieldValue.serverTimestamp())
-                    put("lastLoginAt", FieldValue.serverTimestamp())
-                }.filterValues { it != null }
-
-                val batch = db.batch()
-                batch.set(userRef, data)
-                if (bootstrapAdmin) {
-                    val adminRef = adminsCol.document(uid)
-                    val adminExists = try {
-                        adminRef.get(Source.SERVER).await().exists()
-                    } catch (_: Exception) {
-                        false
-                    }
-                    if (!adminExists) {
-                        batch.set(
-                            adminRef,
-                            mapOf(
-                                "userId" to uid,
-                                "email" to email,
-                                "grantedBy" to uid,
-                                "createdAt" to FieldValue.serverTimestamp()
-                            )
-                        )
-                    }
-                }
-                batch.commit().await()
+                val createData = buildFullUserMap(
+                    uid = uid,
+                    email = email,
+                    displayName = cleanName,
+                    photoUrl = cleanPhoto,
+                    churchOrGroup = cleanChurch,
+                    accessNote = cleanNote,
+                    role = role,
+                    status = status,
+                    createdAt = FieldValue.serverTimestamp()
+                )
+                userRef.set(createData).await()
             } else {
-                val existingRole = existingSnap.getString("role") ?: UserRole.USER
-                val existingStatus = existingSnap.getString("status") ?: AccessStatus.PENDING
+                val existingRole = existingSnap.getString("role")?.trim()?.lowercase() ?: UserRole.USER
+                val existingStatus = existingSnap.getString("status")?.trim()?.lowercase() ?: AccessStatus.PENDING
                 val updateMap = buildMap<String, Any?> {
                     put("displayName", cleanName)
                     put("photoUrl", cleanPhoto)
@@ -198,36 +181,117 @@ class UserAccessRepository(context: Context) {
                     put("updatedAt", FieldValue.serverTimestamp())
                 }.filterValues { it != null }
 
-                userRef.update(updateMap).await()
-
-                if (bootstrapAdmin) {
-                    val adminRef = adminsCol.document(uid)
-                    val adminSnap = try {
-                        adminRef.get(Source.SERVER).await()
-                    } catch (_: Exception) {
-                        adminRef.get().await()
-                    }
-                    if (!adminSnap.exists()) {
-                        adminRef.set(
-                            mapOf(
-                                "userId" to uid,
-                                "email" to email,
-                                "grantedBy" to uid,
-                                "createdAt" to FieldValue.serverTimestamp()
-                            )
-                        ).await()
-                    }
+                try {
+                    userRef.update(updateMap).await()
+                } catch (updateErr: CancellationException) {
+                    throw updateErr
+                } catch (updateErr: Exception) {
+                    if (!bootstrapAdmin) throw updateErr
+                    // Self-repair malformed/legacy bootstrap admin profile (missing keys, extra keys, email casing, etc.)
+                    val preservedCreatedAt = existingSnap.getTimestamp("createdAt")
+                    val repairedData = buildFullUserMap(
+                        uid = uid,
+                        email = email,
+                        displayName = cleanName,
+                        photoUrl = cleanPhoto,
+                        churchOrGroup = cleanChurch ?: existingSnap.getString("churchOrGroup")?.trim()?.takeIf { it.isNotEmpty() }?.take(120),
+                        accessNote = cleanNote ?: existingSnap.getString("accessNote")?.trim()?.takeIf { it.isNotEmpty() }?.take(400),
+                        adminNote = existingSnap.getString("adminNote")?.trim()?.take(400),
+                        role = UserRole.ADMIN,
+                        status = AccessStatus.ACTIVE,
+                        createdAt = preservedCreatedAt ?: FieldValue.serverTimestamp()
+                    )
+                    userRef.set(repairedData).await()
                 }
             }
 
-            val refreshed = try {
-                userRef.get(Source.SERVER).await()
-            } catch (_: Exception) {
-                userRef.get().await()
+            if (bootstrapAdmin) {
+                ensureBootstrapAdminRegistryEntry(uid = uid, email = email, adminPath = adminPath)
             }
+
+            val refreshed = fetchSnapshotPreferServer(userRef) ?: userRef.get().await()
             refreshed.toUserProfile()
         }
+
+        userWriteResult
     }
+
+    private suspend fun ensureBootstrapAdminRegistryEntry(
+        uid: String,
+        email: String,
+        adminPath: String
+    ) {
+        val adminRef = adminsCol.document(uid)
+        val serverExists = try {
+            adminRef.get(Source.SERVER).await().exists()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Do not blindly attempt set() when server existence could not be confirmed;
+            // admins/{uid} forbids updates.
+            return
+        }
+        if (serverExists) return
+
+        try {
+            adminRef.set(
+                mapOf(
+                    "userId" to uid,
+                    "email" to email,
+                    "grantedBy" to uid,
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, adminPath)
+        }
+    }
+
+    private suspend fun fetchSnapshotPreferServer(
+        docRef: com.google.firebase.firestore.DocumentReference
+    ): DocumentSnapshot? {
+        return try {
+            docRef.get(Source.SERVER).await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            try {
+                docRef.get().await()
+            } catch (cacheErr: CancellationException) {
+                throw cacheErr
+            } catch (_: Exception) {
+                null
+            }
+        }
+    }
+
+    private fun buildFullUserMap(
+        uid: String,
+        email: String,
+        displayName: String,
+        photoUrl: String?,
+        churchOrGroup: String?,
+        accessNote: String?,
+        adminNote: String? = null,
+        role: String,
+        status: String,
+        createdAt: Any
+    ): Map<String, Any> = buildMap<String, Any?> {
+        put("userId", uid)
+        put("email", email)
+        put("displayName", displayName)
+        put("photoUrl", photoUrl)
+        put("churchOrGroup", churchOrGroup)
+        put("accessNote", accessNote)
+        put("adminNote", adminNote)
+        put("role", role)
+        put("status", status)
+        put("createdAt", createdAt)
+        put("updatedAt", FieldValue.serverTimestamp())
+        put("lastLoginAt", FieldValue.serverTimestamp())
+    }.filterValues { it != null }.mapValues { it.value!! }
 
     suspend fun updateUserAccess(
         targetUser: UserProfile,
@@ -239,8 +303,28 @@ class UserAccessRepository(context: Context) {
         path = "users/${targetUser.userId}"
     ) {
         val actorUid = requireUserId()
-        if (targetUser.userId == actorUid && (newStatus != targetUser.status || newRole != targetUser.role)) {
+        val targetStatus = when (newStatus.trim().lowercase()) {
+            AccessStatus.ACTIVE -> AccessStatus.ACTIVE
+            AccessStatus.BLOCKED -> AccessStatus.BLOCKED
+            else -> AccessStatus.PENDING
+        }
+        val effectiveRole = when {
+            targetUser.isBootstrapAdmin -> UserRole.ADMIN
+            targetStatus != AccessStatus.ACTIVE -> UserRole.USER
+            newRole.trim().lowercase() == UserRole.ADMIN -> UserRole.ADMIN
+            else -> UserRole.USER
+        }
+        val effectiveStatus = if (targetUser.isBootstrapAdmin) AccessStatus.ACTIVE else targetStatus
+
+        if (targetUser.userId == actorUid &&
+            (effectiveStatus != targetUser.normalizedStatus || effectiveRole != targetUser.normalizedRole)
+        ) {
             throw IllegalArgumentException("Você não pode alterar seu próprio status ou nível de administrador.")
+        }
+        if (targetUser.isBootstrapAdmin && targetUser.userId != actorUid &&
+            (targetStatus != AccessStatus.ACTIVE || newRole.trim().lowercase() != UserRole.ADMIN)
+        ) {
+            throw IllegalArgumentException("Não é possível bloquear ou remover o administrador principal.")
         }
 
         val userRef = usersCol.document(targetUser.userId)
@@ -248,17 +332,23 @@ class UserAccessRepository(context: Context) {
         val cleanAdminNote = adminNote?.trim()?.take(400)
 
         val userUpdates = mutableMapOf<String, Any>(
-            "status" to newStatus,
-            "role" to newRole,
+            "status" to effectiveStatus,
+            "role" to effectiveRole,
             "updatedAt" to FieldValue.serverTimestamp()
         )
         if (cleanAdminNote != null) {
             userUpdates["adminNote"] = cleanAdminNote
         }
 
+        val adminExists = try {
+            adminRef.get(Source.SERVER).await().exists()
+        } catch (_: Exception) {
+            targetUser.normalizedRole == UserRole.ADMIN
+        }
+
         val batch = db.batch()
         batch.update(userRef, userUpdates)
-        if (newRole == UserRole.ADMIN && targetUser.role != UserRole.ADMIN) {
+        if (effectiveRole == UserRole.ADMIN && !adminExists) {
             batch.set(
                 adminRef,
                 mapOf(
@@ -268,7 +358,7 @@ class UserAccessRepository(context: Context) {
                     "createdAt" to FieldValue.serverTimestamp()
                 )
             )
-        } else if (newRole != UserRole.ADMIN && targetUser.role == UserRole.ADMIN) {
+        } else if (effectiveRole != UserRole.ADMIN && adminExists && !targetUser.isBootstrapAdmin) {
             batch.delete(adminRef)
         }
         batch.commit().await()
@@ -299,10 +389,19 @@ class UserAccessRepository(context: Context) {
         if (targetUser.userId == actorUid) {
             throw IllegalArgumentException("Você não pode excluir sua própria conta de administrador.")
         }
+        if (targetUser.isBootstrapAdmin) {
+            throw IllegalArgumentException("Não é possível excluir o administrador principal.")
+        }
+        val adminRef = adminsCol.document(targetUser.userId)
+        val adminExists = try {
+            adminRef.get(Source.SERVER).await().exists()
+        } catch (_: Exception) {
+            targetUser.normalizedRole == UserRole.ADMIN
+        }
         val batch = db.batch()
         batch.delete(usersCol.document(targetUser.userId))
-        if (targetUser.role == UserRole.ADMIN) {
-            batch.delete(adminsCol.document(targetUser.userId))
+        if (adminExists) {
+            batch.delete(adminRef)
         }
         batch.commit().await()
     }
@@ -324,6 +423,14 @@ class UserAccessRepository(context: Context) {
 
     private fun DocumentSnapshot.toUserProfile(): UserProfile {
         val behavior = DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+        val rawRole = getString("role")?.trim()?.lowercase()
+        val rawStatus = getString("status")?.trim()?.lowercase()
+        val normalizedRole = if (rawRole == UserRole.ADMIN) UserRole.ADMIN else UserRole.USER
+        val normalizedStatus = when (rawStatus) {
+            AccessStatus.ACTIVE -> AccessStatus.ACTIVE
+            AccessStatus.BLOCKED -> AccessStatus.BLOCKED
+            else -> AccessStatus.PENDING
+        }
         return UserProfile(
             id = id,
             userId = getString("userId") ?: id,
@@ -332,8 +439,8 @@ class UserAccessRepository(context: Context) {
             photoUrl = getString("photoUrl"),
             churchOrGroup = getString("churchOrGroup"),
             accessNote = getString("accessNote"),
-            role = getString("role") ?: UserRole.USER,
-            status = getString("status") ?: AccessStatus.PENDING,
+            role = normalizedRole,
+            status = normalizedStatus,
             adminNote = getString("adminNote"),
             createdAt = getTimestamp("createdAt", behavior),
             updatedAt = getTimestamp("updatedAt", behavior),

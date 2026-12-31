@@ -40,11 +40,14 @@ service cloud.firestore {
     }
 
     function isOptionalBoundedString(data, field, maxLen) {
-      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+      return !(field in data)
+        || data[field] == null
+        || (data[field] is string && data[field].size() <= maxLen);
     }
 
     function isValidOptionalPhotoUrl(data) {
       return !('photoUrl' in data)
+        || data.photoUrl == null
         || (data.photoUrl is string
             && data.photoUrl.size() <= 512
             && (data.photoUrl.size() == 0
@@ -117,32 +120,49 @@ service cloud.firestore {
 
       allow update: if isValidId(userId)
         && isValidUserProfile(incoming(), userId)
-        && incoming().userId == existing().userId
-        && incoming().email == existing().email
-        && incoming().createdAt == existing().createdAt
         && (
           (
-            isAdmin()
-            && incoming().diff(existing()).affectedKeys().hasOnly([
-              'role', 'status', 'adminNote', 'displayName', 'photoUrl',
-              'churchOrGroup', 'accessNote', 'lastLoginAt', 'updatedAt'
-            ])
+            isBootstrapAdmin()
+            && userId == request.auth.uid
+            && request.auth.token.email is string
+            && incoming().email.lower() == request.auth.token.email.lower()
+            && incoming().role == 'admin'
+            && incoming().status == 'active'
             && (
-              userId != request.auth.uid
-              || (incoming().role == existing().role && incoming().status == existing().status)
-              || (isBootstrapAdmin() && incoming().role == 'admin' && incoming().status == 'active')
+              !('createdAt' in existing())
+              || !(existing().createdAt is timestamp)
+              || incoming().createdAt == existing().createdAt
             )
           )
           || (
-            isOwner(userId)
-            && incoming().role == existing().role
-            && incoming().status == existing().status
-            && (!('adminNote' in incoming())
-                ? !('adminNote' in existing())
-                : ('adminNote' in existing() && incoming().adminNote == existing().adminNote))
-            && incoming().diff(existing()).affectedKeys().hasOnly([
-              'displayName', 'photoUrl', 'churchOrGroup', 'accessNote', 'lastLoginAt', 'updatedAt'
-            ])
+            incoming().userId == existing().userId
+            && incoming().email == existing().email
+            && incoming().createdAt == existing().createdAt
+            && (
+              (
+                isAdmin()
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'role', 'status', 'adminNote', 'displayName', 'photoUrl',
+                  'churchOrGroup', 'accessNote', 'lastLoginAt', 'updatedAt'
+                ])
+                && (
+                  userId != request.auth.uid
+                  || (incoming().role == existing().role && incoming().status == existing().status)
+                  || (isBootstrapAdmin() && incoming().role == 'admin' && incoming().status == 'active')
+                )
+              )
+              || (
+                isOwner(userId)
+                && incoming().role == existing().role
+                && incoming().status == existing().status
+                && (!('adminNote' in incoming())
+                    ? !('adminNote' in existing())
+                    : ('adminNote' in existing() && incoming().adminNote == existing().adminNote))
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'displayName', 'photoUrl', 'churchOrGroup', 'accessNote', 'lastLoginAt', 'updatedAt'
+                ])
+              )
+            )
           )
         );
 

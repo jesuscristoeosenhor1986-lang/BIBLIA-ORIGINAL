@@ -7,30 +7,25 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Balance
 import androidx.compose.material.icons.outlined.ExpandLess
 import androidx.compose.material.icons.outlined.ExpandMore
+import androidx.compose.material.icons.outlined.FactCheck
 import androidx.compose.material.icons.outlined.HistoryEdu
-import androidx.compose.material.icons.outlined.MenuBook
+import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
@@ -54,6 +49,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.remote.SchoolPerspective
+import com.example.data.remote.SchoolsAnalysisLens
 import com.example.data.remote.SchoolsExegesis
 import com.example.ui.theme.EditorialSerifFamily
 
@@ -61,13 +57,15 @@ import com.example.ui.theme.EditorialSerifFamily
 fun SchoolsExegesisView(
     exegesis: SchoolsExegesis,
     accentColor: Color,
+    activeLens: SchoolsAnalysisLens = exegesis.lens,
+    onSelectLens: ((SchoolsAnalysisLens) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val availableCategories = remember(exegesis.perspectives) {
         exegesis.perspectives.map { it.category }.distinct()
     }
-    var selectedCategory by remember(exegesis.reference) { mutableStateOf<String?>(null) }
-    val expandedState = remember(exegesis.reference) {
+    var selectedCategory by remember(exegesis.reference, activeLens) { mutableStateOf<String?>(null) }
+    val expandedState = remember(exegesis.reference, activeLens) {
         mutableStateMapOf<String, Boolean>().apply {
             exegesis.perspectives.forEachIndexed { idx, p ->
                 put(p.schoolName, idx < 3)
@@ -89,6 +87,42 @@ fun SchoolsExegesisView(
             .testTag("schools_exegesis_view"),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        // Lens selector (4 axes: Geral, Crítica, Exegese, Hermenêutica, Teológica)
+        if (onSelectLens != null) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "EIXO DE ANÁLISE",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        letterSpacing = 0.8.sp,
+                        fontWeight = FontWeight.SemiBold
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    SchoolsAnalysisLens.entries.forEach { lens ->
+                        FilterChip(
+                            selected = activeLens == lens,
+                            onClick = { onSelectLens(lens) },
+                            label = {
+                                Text(
+                                    text = lens.shortLabel,
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            },
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("schools_lens_${lens.name.lowercase()}")
+                        )
+                    }
+                }
+            }
+        }
+
         // General historical-grammatical consensus
         if (exegesis.generalConsensusPt.isNotBlank()) {
             Surface(
@@ -113,7 +147,7 @@ fun SchoolsExegesisView(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.MenuBook,
+                            imageVector = Icons.AutoMirrored.Outlined.MenuBook,
                             contentDescription = null,
                             tint = accentColor,
                             modifier = Modifier.size(16.dp)
@@ -138,7 +172,7 @@ fun SchoolsExegesisView(
             }
         }
 
-        // Hermeneutical pivot + Eschatological relevance cards
+        // Hermeneutical & critical pivot
         if (exegesis.hermeneuticalNotePt.isNotBlank()) {
             Surface(
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -161,7 +195,7 @@ fun SchoolsExegesisView(
                             modifier = Modifier.size(16.dp)
                         )
                         Text(
-                            text = "Eixo hermenêutico do debate",
+                            text = "Eixo crítico e hermenêutico do debate",
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                             color = MaterialTheme.colorScheme.secondary
                         )
@@ -316,6 +350,16 @@ private fun SchoolPerspectiveCard(
     val badgeFg: Color
     val categoryIcon: ImageVector
     when (perspective.category) {
+        "Análise Crítica" -> {
+            badgeBg = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.65f)
+            badgeFg = MaterialTheme.colorScheme.onErrorContainer
+            categoryIcon = Icons.Outlined.FactCheck
+        }
+        "Hermenêutica" -> {
+            badgeBg = MaterialTheme.colorScheme.secondaryContainer
+            badgeFg = MaterialTheme.colorScheme.onSecondaryContainer
+            categoryIcon = Icons.Outlined.Psychology
+        }
         "Escatológica" -> {
             badgeBg = MaterialTheme.colorScheme.tertiaryContainer
             badgeFg = MaterialTheme.colorScheme.onTertiaryContainer
@@ -329,7 +373,7 @@ private fun SchoolPerspectiveCard(
         "Judaica / 2º Templo" -> {
             badgeBg = MaterialTheme.colorScheme.primaryContainer
             badgeFg = MaterialTheme.colorScheme.onPrimaryContainer
-            categoryIcon = Icons.Outlined.MenuBook
+            categoryIcon = Icons.AutoMirrored.Outlined.MenuBook
         }
         else -> {
             badgeBg = accentColor.copy(alpha = 0.14f)
@@ -417,18 +461,39 @@ private fun SchoolPerspectiveCard(
                 ) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
+                    if (perspective.criticalAnalysisPt.isNotBlank()) {
+                        PerspectiveDetailBlock(
+                            label = "ANÁLISE CRÍTICA",
+                            content = perspective.criticalAnalysisPt,
+                            labelColor = MaterialTheme.colorScheme.error
+                        )
+                    }
                     if (perspective.textualBasisPt.isNotBlank()) {
                         PerspectiveDetailBlock(
-                            label = "BASE TEXTUAL E EXEGÉTICA",
+                            label = "EXEGESE E BASE TEXTUAL",
                             content = perspective.textualBasisPt,
                             labelColor = accentColor
+                        )
+                    }
+                    if (perspective.hermeneuticsPt.isNotBlank()) {
+                        PerspectiveDetailBlock(
+                            label = "HERMENÊUTICA",
+                            content = perspective.hermeneuticsPt,
+                            labelColor = MaterialTheme.colorScheme.secondary
+                        )
+                    }
+                    if (perspective.theologyNotePt.isNotBlank()) {
+                        PerspectiveDetailBlock(
+                            label = "SÍNTESE TEOLÓGICA",
+                            content = perspective.theologyNotePt,
+                            labelColor = MaterialTheme.colorScheme.primary
                         )
                     }
                     if (perspective.keyRepresentativesPt.isNotBlank()) {
                         PerspectiveDetailBlock(
                             label = "AUTORES / TRADIÇÕES ASSOCIADAS",
                             content = perspective.keyRepresentativesPt,
-                            labelColor = MaterialTheme.colorScheme.secondary
+                            labelColor = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     if (perspective.critiqueOrTensionPt.isNotBlank()) {

@@ -5,6 +5,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import com.example.data.model.BibleCatalog
 import com.example.data.model.RemoteTranslationSummary
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -124,9 +125,11 @@ class BibleTranslationsService(private val context: Context) {
             }
             saveChapter(translationId, bookOrder, chapter, verses)
             Result.success(verses)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(
-                IllegalStateException("Sem conexão ou capítulo não disponível (${e.message ?: "erro"}). ")
+                IllegalStateException("Sem conexão ou capítulo não disponível (${e.message ?: "erro"}).")
             )
         }
     }
@@ -154,7 +157,9 @@ class BibleTranslationsService(private val context: Context) {
                     writeMeta(db, KEY_CATALOG_JSON, raw)
                 }
                 Result.success(parsed)
-            } catch (e: Exception) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
                 val fallback = db?.let { readMeta(it, KEY_CATALOG_JSON) }?.let { parseCatalogJson(it) }
                 if (!fallback.isNullOrEmpty()) {
                     Result.success(fallback)
@@ -267,11 +272,13 @@ class BibleTranslationsService(private val context: Context) {
                         }
                     }
                     is JSONObject -> {
-                        if (elem.has("noteId")) continue
-                        val nested = elem.optString("text").ifBlank { elem.optString("poem") }
+                        if (elem.has("noteId") || elem.has("heading")) continue
+                        val textField = (elem.opt("text") as? String)?.trim().orEmpty()
+                        val poemField = (elem.opt("poem") as? String)?.trim().orEmpty()
+                        val nested = textField.ifBlank { poemField }
                         if (nested.isNotBlank()) {
                             if (sb.isNotEmpty()) sb.append(' ')
-                            sb.append(nested.trim())
+                            sb.append(nested)
                         } else if (elem.optBoolean("lineBreak", false) && sb.isNotEmpty()) {
                             sb.append(' ')
                         }
